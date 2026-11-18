@@ -1,3 +1,11 @@
+from sfa_ai.adapters import (
+    HttpPostFn,
+    LLMConfig,
+    LLMTransportError,
+    OpenAICompatiblePlanner,
+    build_gpt61_sol_planner,
+    build_local_ollama_planner,
+)
 from sfa_ai.guardrails import (
     AstCodeSafetyGuard,
     CompositeGuevuraGuard,
@@ -14,10 +22,16 @@ __all__ = [
     "AgentState",
     "AstCodeSafetyGuard",
     "CompositeGuevuraGuard",
+    "HttpPostFn",
+    "LLMConfig",
     "LLMPlanner",
+    "LLMTransportError",
+    "OpenAICompatiblePlanner",
     "PlanRule",
     "SqlReadOnlyGuard",
     "SwarmOrchestrator",
     "ToolAllowlistGuard",
     "ToolCall",
+    "build_gpt61_sol_planner",
+    "build_local_ollama_planner",
 ]
