@@ -1,7 +1,7 @@
 # Sephirotic Flow Architecture (SFA)
 
 [![Python](https://img.shields.io/badge/Python-3.12%2B%20%7C%20mypy%20--strict-blue.svg)](https://www.python.org/)
-[![Zero Dependencies](https://img.shields.io/badge/Dependencies-0%20External%20%7C%20Stdlib%20Only-brightgreen.svg)](#instalación-y-verificación-local)
+[![Zero Dependencies](https://img.shields.io/badge/Dependencies-0%20External%20%7C%20Stdlib%20Only-brightgreen.svg)](#ejemplos-ejecutables-y-verificación-local)
 [![Memory Model](https://img.shields.io/badge/Memory-Zero--GC%20%7C%205.47x%20Speedup-success.svg)](#benchmarks-zero-gc-vs-python-heap)
 [![Formalism](https://img.shields.io/badge/Math-Category%20Theory%20%7C%20Banach%20Fixed--Point-purple.svg)](#macro-arquitectura-las-4-capas-concéntricas-olamot)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -19,7 +19,7 @@ Implementado íntegramente sobre la **biblioteca estándar de Python 3.12+** (ce
 1. **Determinismo Absoluto y Convergencia Matemática:** Separa estrictamente la generación optimista o estocástica de cambios (*Jésed*) de su validación mediante invariantes formales (*Guevurá*). Mediante contracción métrica (Teorema del Punto Fijo de Banach), toda mutación converge hacia un único estado consolidado e inmutable (*Tiféret*), erradicando las condiciones de carrera (*race conditions*).
 2. **Trazabilidad Bidireccional (Protocolo ROTA):** Los 22 senderos de comunicación operan como **11 pares de middlewares inversos** (`forward` / `backward`). Cada transformación descendente posee su inversa exacta ascendente, habilitando auditoría forense, *Time-Travel Debugging* y *rollbacks* atómicos sin pérdida de datos.
 3. **Hiperescalabilidad Fractal (Zero-GC Superposition):** Cada nodo funcional puede anidar recursivamente una instancia completa de la arquitectura (orden $N$) sin provocar explosión combinatoria en memoria RAM ($O(10^N)$). Todos los subárboles operan sobre vistas contiguas de memoria compartida (`multiprocessing.shared_memory.SharedMemory` + `memoryview`) indexadas por desplazamientos *bitwise*, eliminando asignaciones dinámicas en el *heap* (**5.47x** de aceleración medida).
-4. **Control de Alucinaciones en IA Agéntica (`sfa_ai`):** Aísla los modelos generativos (como **GPT-6.1 Sol** vía Responses API o modelos locales en Ollama/vLLM) en la columna expansiva y los somete a *guardrails* deterministas AST/SQL en la columna restrictiva. Un middleware efímero de asimilación de entropía (*Daát / Shin*) intercepta los rechazos de validación y fuerza ciclos acotados de autocorrección antes de autorizar cualquier efecto físico (*Tool Calling*).
+4. **Control de Alucinaciones en IA Agéntica (`sfa_ai`):** Aísla los modelos generativos (como **GPT-6.1 Sol** vía Responses API o modelos locales en Ollama/vLLM) en la columna expansiva y los somete a *guardrails* deterministas AST/SQL/dominio en la columna restrictiva. Un middleware efímero de asimilación de entropía (*Daát / Shin*) intercepta los rechazos de validación y fuerza ciclos acotados de autocorrección antes de autorizar cualquier efecto físico (*Tool Calling*).
 
 ---
 
@@ -146,25 +146,28 @@ Ejecutando `python benchmarks/bench_zero_gc.py` sobre una topología fractal de 
 ```text
 sephirotic_flow_architecture/
 ├── benchmarks/
-│   └── bench_zero_gc.py            # Comparativa de latencia y memoria Zero-GC vs Heap
+│   └── bench_zero_gc.py                  # Comparativa de latencia y memoria Zero-GC vs Heap
 ├── docs/
-│   └── paper/                      # Whitepaper técnico completo (v1.1.0 .docx)
+│   └── paper/                            # Whitepaper técnico completo (v1.1.0 .docx)
 ├── examples/
-│   ├── ex01_sudoku_kabbalistico/   # Motor de reglas, Shin y Undo/Redo ROTA
-│   ├── ex02_ai_swarm_demo/         # Bloqueo de SQL/AST inseguro y convergencia Shin
-│   ├── ex03_zero_gc_game_loop/     # Bucle fijo a 60 Hz con 0 bytes en heap
-│   └── ex04_wal_resilient_ledger/  # Libro mayor de partida doble con fsync WAL
+│   ├── ex01_sudoku_kabbalistico/         # Motor de reglas, Shin y Undo/Redo ROTA
+│   ├── ex02_ai_swarm_demo/               # Bloqueo de SQL/AST inseguro y convergencia Shin
+│   ├── ex03_zero_gc_game_loop/           # Bucle fijo a 60 Hz con 0 bytes en heap
+│   ├── ex04_wal_resilient_ledger/        # Libro mayor de partida doble con fsync WAL
+│   ├── ex05_gpt61_sol_reconciliation/    # Suite multi-escenario (mock y --live GPT-6.1 Sol)
+│   └── ex06_hybrid_ledger_ai_pipeline/   # Pipeline híbrido Agente IA + partida doble + WAL
 ├── src/
-│   ├── sfa/                        # Núcleo arquitectónico organizado en los 4 Mundos
-│   │   ├── atziluth/               # Capa 1: Axiomas, índices 0..9 y constantes puras
-│   │   ├── briah/                  # Capa 2: Protocolos ROTA, Shin y contratos
-│   │   ├── yetzirah/               # Capa 3: SephiroticEngine, Daát Bus y ZeroGCBuffer
-│   │   └── assiah/                 # Capa 4: Adaptadores I/O y WriteAheadLogSink
-│   └── sfa_ai/                     # Extensión agéntica (adapters, guardrails, reconciler)
-├── tests/                          # Suite completa (30 archivos tipados, 17 tests)
-├── CITATION.cff                    # Metadatos de citación académica
-├── LICENSE                         # Licencia MIT
-├── pyproject.toml                  # Configuración de paquete y mypy --strict
+│   ├── sfa/                              # Núcleo arquitectónico organizado en los 4 Mundos
+│   │   ├── atziluth/                     # Capa 1: Axiomas, índices 0..9 y constantes puras
+│   │   ├── briah/                        # Capa 2: Protocolos ROTA, Shin y contratos
+│   │   ├── yetzirah/                     # Capa 3: SephiroticEngine, Daát Bus y ZeroGCBuffer
+│   │   └── assiah/                       # Capa 4: Adaptadores I/O y WriteAheadLogSink
+│   └── sfa_ai/                           # Extensión agéntica (adapters, guardrails, reconciler)
+├── tests/                                # Suite completa (34 archivos tipados, 19 tests)
+├── CITATION.cff                          # Metadatos de citación académica
+├── claude.md                             # Guía de arquitectura e invariantes para asistentes LLM
+├── LICENSE                               # Licencia MIT
+├── pyproject.toml                        # Configuración de paquete y mypy --strict
 └── README.md
 ```
 
@@ -172,23 +175,29 @@ sephirotic_flow_architecture/
 
 ## Ejemplos Ejecutables y Verificación Local
 
-Todos los ejemplos y pruebas funcionan sin API keys ni dependencias de red:
+Todos los ejemplos y pruebas funcionan sin API keys ni dependencias de red (los ejemplos `ex05` y `ex06` admiten además `--live` con `OPENAI_API_KEY` o `--ollama`):
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
 
-# 1. Verificación de tipado estático estricto (30 archivos) y suite de pruebas (17 tests)
+# 1. Verificación de tipado estático estricto (34 archivos) y suite de pruebas (19 tests)
 mypy src tests examples benchmarks && pytest -v
 
-# 2. Ejecución de los 4 ejemplos de referencia
+# 2. Ejecución determinista de los 6 ejemplos de referencia
 python examples/ex01_sudoku_kabbalistico/main.py
 python examples/ex02_ai_swarm_demo/main.py
 python examples/ex03_zero_gc_game_loop/main.py
 python examples/ex04_wal_resilient_ledger/main.py
+python examples/ex05_gpt61_sol_reconciliation/main.py
+python examples/ex06_hybrid_ledger_ai_pipeline/main.py
 
-# 3. Benchmark de memoria Zero-GC
+# 3. Ejecución en vivo contra GPT-6.1 Sol (opcional, requiere OPENAI_API_KEY)
+python examples/ex05_gpt61_sol_reconciliation/main.py --live
+python examples/ex06_hybrid_ledger_ai_pipeline/main.py --live
+
+# 4. Benchmark de memoria Zero-GC
 python benchmarks/bench_zero_gc.py
 ```
 
@@ -205,6 +214,6 @@ Si haces referencia a esta arquitectura en trabajos académicos o proyectos de i
   institution = {Independent Systems Architecture Research},
   year        = {2026},
   version     = {1.1.0},
-  url         = {[https://github.com/ealcober/sephirotic_flow_architecture](https://github.com/ealcober/sephirotic_flow_architecture)}
+  url         = {https://github.com/ealcober/sephirotic_flow_architecture}
 }
 ```
