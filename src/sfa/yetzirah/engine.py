@@ -1,28 +1,12 @@
 from __future__ import annotations
 from contextvars import ContextVar
-from dataclasses import dataclass
-from enum import IntEnum
 from multiprocessing.shared_memory import SharedMemory
-from typing import Callable, Generic, Protocol, TypeVar
+from typing import Callable, Generic, TypeVar
+from sfa.atziluth.axioms import NODES_PER_TREE, SephirotNode
+from sfa.briah.contracts import RotaPath, ShinReconciler, ValidationResult
 
 S = TypeVar("S")
 I = TypeVar("I")
-O = TypeVar("O")
-
-
-class SephirotNode(IntEnum):
-    """Las 10 Sefirot canonicas (indices 0..9 para alineacion Zero-GC)."""
-    KETER = 0
-    JOJMA = 1
-    BINA = 2
-    JESED = 3
-    GUEVURA = 4
-    TIFERET = 5
-    NETSAJ = 6
-    HOD = 7
-    YESOD = 8
-    MALJUT = 9
-
 
 # DAAT: Bus contextual transversal efimero (no es una Sefira persistente)
 DAAT_ABYSS_BUS: ContextVar[dict[str, object] | None] = ContextVar(
@@ -31,40 +15,15 @@ DAAT_ABYSS_BUS: ContextVar[dict[str, object] | None] = ContextVar(
 
 
 def get_daat_context() -> dict[str, object]:
-    """Permite a cualquier nodo leer el contexto inyectado en Daat sin acoplamiento."""
+    """Permite leer el contexto inyectado en Daat durante un ciclo activo."""
     ctx = DAAT_ABYSS_BUS.get()
     if ctx is None:
         raise RuntimeError("Acceso a Daat fuera de un ciclo de ejecucion activo.")
     return ctx
 
 
-class RotaPath(Protocol, Generic[I, O]):
-    """Par de middlewares inversos (Protocolo ROTA: F -| G)."""
-    @property
-    def path_id(self) -> int: ...
-    @property
-    def origin(self) -> SephirotNode: ...
-    @property
-    def target(self) -> SephirotNode: ...
-    def forward(self, data: I) -> O: ...
-    def backward(self, data: O) -> I: ...
-
-
-class ShinReconciler(Protocol, Generic[S]):
-    """Operador Shin en Daat: asimilacion de entropia y reconciliacion armonica."""
-    def assimilate_entropy(self, candidate: S, errors: list[str], attempt: int) -> S: ...
-
-
-@dataclass(frozen=True, slots=True)
-class ValidationResult:
-    valid: bool
-    errors: tuple[str, ...] = ()
-
-
 class ZeroGCBuffer:
     """Superposicion fractal de 10 nodos por nivel sobre memoria contigua."""
-    NODES_PER_TREE = 10
-
     def __init__(self, byte_size: int, name: str | None = None) -> None:
         self._shm = SharedMemory(create=True, size=byte_size, name=name)
         if self._shm.buf is None:
@@ -73,7 +32,7 @@ class ZeroGCBuffer:
         self._slices: list[memoryview] = []
 
     def slice_fractal(self, level: int, node: SephirotNode, stride: int) -> memoryview:
-        offset = ((1 << level) * self.NODES_PER_TREE + int(node)) * stride
+        offset = ((1 << level) * NODES_PER_TREE + int(node)) * stride
         subview = self.view[offset : offset + stride]
         self._slices.append(subview)
         return subview
@@ -112,21 +71,18 @@ class SephiroticEngine(Generic[S, I]):
         token = DAAT_ABYSS_BUS.set(daat_context if daat_context is not None else {})
         try:
             candidate = self._jesed(self._tiferet_state, intent)
-
             for attempt in range(1, self._max_steps + 1):
                 verdict = self._guevura(candidate, self._tiferet_state)
                 if verdict.valid:
                     self._hod_history.append(self._tiferet_state)
                     self._tiferet_state = candidate
                     return True
-
                 if self._shin is not None:
                     candidate = self._shin.assimilate_entropy(
                         candidate, list(verdict.errors), attempt
                     )
                 else:
                     break
-
             return False
         finally:
             DAAT_ABYSS_BUS.reset(token)
@@ -136,3 +92,15 @@ class SephiroticEngine(Generic[S, I]):
             return False
         self._tiferet_state = self._hod_history.pop()
         return True
+
+
+__all__ = [
+    "DAAT_ABYSS_BUS",
+    "RotaPath",
+    "SephirotNode",
+    "SephiroticEngine",
+    "ShinReconciler",
+    "ValidationResult",
+    "ZeroGCBuffer",
+    "get_daat_context",
+]
