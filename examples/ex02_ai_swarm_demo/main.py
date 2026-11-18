@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from sfa_ai import (
     AgentPlan,
     AgentState,
@@ -39,7 +40,7 @@ class DemonstrationPlanner:
 
 class ConsoleMaljutSink(MaljutSink[AgentPlan]):
     def materialize(self, view_model: AgentPlan) -> None:
-        print("Maljut 9: plan validado materializado")
+        print("Maljut (9): plan validado materializado")
         for index, step in enumerate(view_model.steps):
             print(f"  [{index}] {step.tool_name}: {next(iter(step.arguments.values()), '')}")
 
@@ -60,19 +61,19 @@ def build_swarm(sink: MaljutSink[AgentPlan] | None = None) -> SwarmOrchestrator:
     )
 
 
-def run_demo(interactive: bool = True) -> bool:
+def run_demo(interactive: bool = False) -> bool:
     if interactive:
-        input("Pulse Enter para enviar una propuesta insegura...")
-    print("Jésed 3: propuesta estocástica simulada")
-    print("Guevurá 4: bloqueando DROP y subprocess")
+        input("Pulse Enter para enviar una propuesta estocastica insegura...")
+    print("Jesed (3): propuesta estocastica simulada")
+    print("Guevura (4): bloqueando DROP y subprocess")
     swarm = build_swarm(ConsoleMaljutSink())
     accepted = swarm.execute_goal("Auditar usuarios activos")
-    print(f"Daát/Shin ciclos: {len(swarm.state.entropy_traces)}")
+    print(f"Daat/Shin ciclos: {len(swarm.state.entropy_traces)}")
     for trace in swarm.state.entropy_traces:
         print(f"  {trace}")
-    print(f"Resultado: {'validado' if accepted else 'rechazado'}")
+    print(f"Resultado Tiferet (5): {'validado' if accepted else 'rechazado'}")
     return accepted
 
 
 if __name__ == "__main__":
-    run_demo()
+    run_demo(interactive="--interactive" in sys.argv)

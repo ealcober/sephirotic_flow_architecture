@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TypeVar
 
+from sfa.atziluth.axioms import SephirotNode
 from sfa.briah.contracts import ValidationResult
-from sfa.yetzirah.engine import SephiroticEngine
-
-T = TypeVar("T")
+from sfa.yetzirah.engine import SephiroticEngine, get_daat_context
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,9 +37,18 @@ class SudokuAssignment:
 
 
 class SudokuRota:
+    """Par inverso ROTA (Hod <-> Yesod) para serializacion reversible del tablero."""
     @property
     def path_id(self) -> int:
-        return 7
+        return 11
+
+    @property
+    def origin(self) -> SephirotNode:
+        return SephirotNode.HOD
+
+    @property
+    def target(self) -> SephirotNode:
+        return SephirotNode.YESOD
 
     def forward(self, data: SudokuBoard) -> tuple[tuple[int, ...], ...]:
         return data.cells
@@ -51,16 +58,21 @@ class SudokuRota:
 
 
 class SudokuShin:
+    """Operador Shin en Daat: resuelve colisiones buscando un candidato valido en la celda objetivo."""
     def assimilate_entropy(
         self,
         candidate: SudokuBoard,
         errors: list[str],
         attempt: int,
     ) -> SudokuBoard:
-        for row in range(9):
-            for column in range(9):
-                if candidate.cells[row][column] == 0:
-                    return candidate.set_cell(row, column, min(attempt + 1, 9))
+        ctx = get_daat_context()
+        target = ctx.get("last_assignment")
+        if not isinstance(target, SudokuAssignment):
+            return candidate
+        for digit in range(1, 10):
+            trial = candidate.set_cell(target.row, target.column, digit)
+            if validate_sudoku(trial, candidate).valid:
+                return trial
         return candidate
 
 
@@ -70,7 +82,11 @@ def validate_sudoku(candidate: SudokuBoard, current: SudokuBoard) -> ValidationR
         if len(present) != len(set(present)):
             return ValidationResult(False, ("ROW_COLLISION",))
     for column in range(9):
-        present = [candidate.cells[row][column] for row in range(9) if candidate.cells[row][column] != 0]
+        present = [
+            candidate.cells[row][column]
+            for row in range(9)
+            if candidate.cells[row][column] != 0
+        ]
         if len(present) != len(set(present)):
             return ValidationResult(False, ("COLUMN_COLLISION",))
     for block_row in range(0, 9, 3):
@@ -112,6 +128,10 @@ class SudokuHod:
 
 
 def jesed_assignment(state: SudokuBoard, intent: SudokuAssignment) -> SudokuBoard:
+    try:
+        get_daat_context()["last_assignment"] = intent
+    except RuntimeError:
+        pass
     return state.set_cell(intent.row, intent.column, intent.value)
 
 
@@ -129,10 +149,10 @@ def run_demo() -> SudokuBoard:
     if accepted:
         hod.record(before, engine.state)
     print(f"Asignacion aceptada: {accepted}")
-    print(f"Jésed 3 -> Guevurá 4 -> Tiféret 5")
-    print(f"Estado 0,2: {engine.state.cells[0][2]}")
+    print("Jesed (3) -> Guevura (4) -> Tiferet (5)")
+    print(f"Estado (0,2): {engine.state.cells[0][2]}")
     restored = hod.undo(engine.state)
-    print(f"Hod Undo: estado 0,2 = {restored.cells[0][2]}")
+    print(f"Hod Undo ROTA: estado (0,2) = {restored.cells[0][2]}")
     return hod.redo(restored)
 
 

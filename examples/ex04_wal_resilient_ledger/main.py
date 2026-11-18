@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sfa.assiah.sinks import WriteAheadLogSink
+from sfa.atziluth.axioms import SephirotNode
 from sfa.briah.contracts import ValidationResult
 from sfa.yetzirah.engine import SephiroticEngine
 
@@ -23,7 +24,7 @@ class LedgerState:
 
 @dataclass(frozen=True, slots=True)
 class LedgerIntent:
-    entry: LedgerEntry
+    entries: tuple[LedgerEntry, ...]
     operation: str
 
 
@@ -34,9 +35,18 @@ class YesodView:
 
 
 class LedgerRota:
+    """Par inverso ROTA (Tiferet <-> Yesod) para serializacion del libro mayor."""
     @property
     def path_id(self) -> int:
         return 9
+
+    @property
+    def origin(self) -> SephirotNode:
+        return SephirotNode.TIFERET
+
+    @property
+    def target(self) -> SephirotNode:
+        return SephirotNode.YESOD
 
     def forward(self, data: LedgerState) -> str:
         return ",".join(
@@ -54,9 +64,12 @@ class LedgerRota:
 
 def ledger_mutate(state: LedgerState, intent: LedgerIntent) -> LedgerState:
     if intent.operation == "apply":
-        return LedgerState(state.entries + (intent.entry,))
+        return LedgerState(state.entries + intent.entries)
     if intent.operation == "revert":
-        entries = tuple(entry for entry in state.entries if entry.transaction_id != intent.entry.transaction_id)
+        target_ids = {entry.transaction_id for entry in intent.entries}
+        entries = tuple(
+            entry for entry in state.entries if entry.transaction_id not in target_ids
+        )
         return LedgerState(entries)
     return state
 
@@ -113,19 +126,23 @@ def run_demo(log_path: Path) -> tuple[LedgerState, YesodView]:
     )
     debit = LedgerEntry("cash", -100, "tx-1")
     credit = LedgerEntry("sales", 100, "tx-1")
-    for entry in (debit, credit):
-        accepted = engine.dispatch(LedgerIntent(entry, "apply"))
-        if accepted:
+
+    # 1. Guevura rechaza un asiento desbalanceado sin tocar Tiferet ni el WAL
+    assert engine.dispatch(LedgerIntent((debit,), "apply")) is False
+
+    # 2. Transaccion atomica de partida doble aprobada y persistida en Maljut
+    if engine.dispatch(LedgerIntent((debit, credit), "apply")):
+        for entry in (debit, credit):
             wal.materialize(serialize(entry))
-    state = engine.state
-    view = project_yesod(state)
+
+    rehydrated = replay(log_path)
+    view = project_yesod(rehydrated)
     if view.total != 0:
         raise RuntimeError("Invariante de balance violada.")
-    rehydrated = replay(log_path)
-    print("Tiféret 5 rehidratado desde WAL")
-    print("Yesod 8:", project_yesod(rehydrated))
-    print("Maljut 9: transacciones persistidas con fsync")
-    return rehydrated, project_yesod(rehydrated)
+    print("Tiferet (5) rehidratado desde WAL:", len(rehydrated.entries), "asientos")
+    print("Yesod (8):", view)
+    print("Maljut (9): transacciones persistidas con fsync")
+    return rehydrated, view
 
 
 if __name__ == "__main__":

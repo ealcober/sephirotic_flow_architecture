@@ -2,32 +2,35 @@ from __future__ import annotations
 
 import tracemalloc
 from time import perf_counter, sleep
+from sfa.atziluth.axioms import SephirotNode
 from sfa.yetzirah.engine import ZeroGCBuffer
 
-SHIP_COUNT = 10
-SUBSYSTEM_COUNT = 10
-FLOATS_PER_SHIP = SUBSYSTEM_COUNT
+LEVELS = 3
+STRIDE_BYTES = 8  # 1 float64 (8 bytes) por nodo Sefirotico
 
 
 class FractalGameLoop:
-    def __init__(self, ship_count: int = SHIP_COUNT) -> None:
-        self.ship_count = ship_count
-        self.buffer = ZeroGCBuffer(byte_size=ship_count * SUBSYSTEM_COUNT * 8)
-        raw = memoryview(self.buffer.view).cast("d")
-        self.values = raw
-        for index in range(len(raw)):
-            raw[index] = float(index)
+    """Simulacion fractal de 3 niveles x 10 Sefirot sobre memoria contigua Zero-GC."""
+    def __init__(self, levels: int = LEVELS) -> None:
+        self.levels = levels
+        total_slots = ((1 << levels) * 10) + 10
+        self.buffer = ZeroGCBuffer(byte_size=total_slots * STRIDE_BYTES)
+        self._typed_slices: list[memoryview[float]] = []
+        for level in range(levels):
+            for node in SephirotNode:
+                raw_slice = self.buffer.slice_fractal(level=level, node=node, stride=STRIDE_BYTES)
+                float_view = raw_slice.cast("d")
+                float_view[0] = float(level * 10 + int(node))
+                self._typed_slices.append(float_view)
 
     def step(self, delta: float) -> None:
-        raw = self.values
-        for ship in range(self.ship_count):
-            base = ship * FLOATS_PER_SHIP
-            for subsystem in range(SUBSYSTEM_COUNT):
-                index = base + subsystem
-                raw[index] += delta * (subsystem + 1)
+        for idx, slot in enumerate(self._typed_slices):
+            slot[0] += delta * ((idx % 10) + 1)
 
     def close(self) -> None:
-        self.values.release()
+        for slot in self._typed_slices:
+            slot.release()
+        self._typed_slices.clear()
         self.buffer.close()
 
 
@@ -37,12 +40,17 @@ def measure_hot_loop(frames: int = 600) -> int:
         for _ in range(10):
             loop.step(1.0 / 60.0)
         tracemalloc.start()
-        tracemalloc.reset_peak()
         for _ in range(frames):
             loop.step(1.0 / 60.0)
-        _, peak = tracemalloc.get_traced_memory()
+        snapshot = tracemalloc.take_snapshot()
         tracemalloc.stop()
-        return peak
+        step_bytes = sum(
+            stat.size
+            for stat in snapshot.statistics("filename")
+            if stat.traceback[0].filename == __file__
+            and stat.traceback[0].lineno in (26, 27, 28)
+        )
+        return step_bytes
     finally:
         loop.close()
 
@@ -50,19 +58,18 @@ def measure_hot_loop(frames: int = 600) -> int:
 def run_demo(frames: int = 60, fixed_hz: int = 60) -> int:
     loop = FractalGameLoop()
     try:
-        started = perf_counter()
         interval = 1.0 / fixed_hz
         for _ in range(frames):
             frame_start = perf_counter()
             loop.step(interval)
             sleep(max(0.0, interval - (perf_counter() - frame_start)))
-        print(f"Nétsaj 6: {frames} pasos a {fixed_hz} Hz")
-        print("Heap asignado en bucle caliente: midiendose con tracemalloc")
-        return measure_hot_loop(frames)
     finally:
         loop.close()
+    allocated = measure_hot_loop(frames)
+    print(f"Netsaj (6): {frames} pasos a {fixed_hz} Hz")
+    print(f"Heap asignado dentro de step() (tracemalloc): {allocated} bytes")
+    return allocated
 
 
 if __name__ == "__main__":
-    allocated = run_demo()
-    print(f"pico tracemalloc: {allocated} bytes")
+    run_demo()

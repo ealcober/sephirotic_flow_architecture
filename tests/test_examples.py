@@ -1,26 +1,13 @@
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 from pathlib import Path
-from types import ModuleType
-from sfa.yetzirah.engine import DAAT_ABYSS_BUS, SephiroticEngine, ZeroGCBuffer
+from examples.ex01_sudoku_kabbalistico import main as sudoku
+from examples.ex02_ai_swarm_demo import main as swarm_demo
+from examples.ex03_zero_gc_game_loop import main as game_loop
+from examples.ex04_wal_resilient_ledger import main as ledger_demo
 from sfa.briah.contracts import ValidationResult
-
-
-def load_example(name: str, path: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"No se pudo cargar {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-sudoku = load_example("sudoku_example", "examples/01_sudoku_kabbalistico/main.py")
-swarm_demo = load_example("swarm_example", "examples/02_ai_swarm_demo/main.py")
-game_loop = load_example("game_loop_example", "examples/03_zero_gc_game_loop/main.py")
-ledger_demo = load_example("ledger_example", "examples/04_wal_resilient_ledger/main.py")
+from sfa.yetzirah.engine import SephiroticEngine, ZeroGCBuffer, get_daat_context
 
 
 def test_sudoku_assignment_is_valid_and_immutable() -> None:
@@ -35,20 +22,30 @@ def test_sudoku_assignment_is_valid_and_immutable() -> None:
     assert candidate.cells[0][2] == 4
 
 
+def test_sudoku_shin_resolves_collision_in_target_cell() -> None:
+    engine = SephiroticEngine[sudoku.SudokuBoard, sudoku.SudokuAssignment](
+        initial_state=sudoku.SudokuBoard.solved_for_demo(),
+        jesed_mutate=sudoku.jesed_assignment,
+        guevura_validate=sudoku.validate_sudoku,
+        shin_reconciler=sudoku.SudokuShin(),
+        max_reconciliation_steps=3,
+    )
+    assert engine.dispatch(sudoku.SudokuAssignment(0, 2, 5)) is True
+    assert engine.state.cells[0][2] in {1, 2, 4}
+
+
 def test_ai_swarm_reconciles_and_materializes_only_safe_plan() -> None:
     swarm = swarm_demo.build_swarm()
     assert swarm.execute_goal("Auditar usuarios activos")
     assert len(swarm.state.entropy_traces) == 1
     assert swarm.state.pending_plan is not None
-    assert all(step.tool_name in {"sql_query", "python_exec"} for step in swarm.state.pending_plan.steps)
+    assert all(
+        step.tool_name in {"sql_query", "python_exec"}
+        for step in swarm.state.pending_plan.steps
+    )
 
 
 def test_zero_gc_hot_loop_has_zero_traced_heap() -> None:
-    loop = game_loop.FractalGameLoop(ship_count=10)
-    try:
-        loop.step(1.0 / 60.0)
-    finally:
-        loop.close()
     assert game_loop.measure_hot_loop(frames=60) == 0
 
 
@@ -56,7 +53,7 @@ def test_wal_ledger_rehydrates_and_balance_is_zero(tmp_path: Path) -> None:
     log_path = tmp_path / "ledger.wal"
     state, view = ledger_demo.run_demo(log_path)
     assert view.total == 0
-    assert project_yesod(state).total == 0
+    assert ledger_demo.project_yesod(state).total == 0
     assert len(ledger_demo.replay(log_path).entries) == 2
 
 
@@ -64,30 +61,34 @@ def test_ledger_rota_apply_and_revert() -> None:
     debit = ledger_demo.LedgerEntry("cash", -100, "tx-1")
     credit = ledger_demo.LedgerEntry("sales", 100, "tx-1")
     state = ledger_demo.LedgerState()
-    state = ledger_demo.ledger_mutate(state, ledger_demo.LedgerIntent(debit, "apply"))
-    applied = ledger_demo.ledger_mutate(state, ledger_demo.LedgerIntent(credit, "apply"))
-    reverted = ledger_demo.ledger_mutate(applied, ledger_demo.LedgerIntent(debit, "revert"))
+    applied = ledger_demo.ledger_mutate(state, ledger_demo.LedgerIntent((debit, credit), "apply"))
+    assert ledger_demo.ledger_validate(applied, state).valid
+
+    rota = ledger_demo.LedgerRota()
+    assert rota.backward(rota.forward(applied)) == applied
+
+    reverted = ledger_demo.ledger_mutate(applied, ledger_demo.LedgerIntent((debit,), "revert"))
     assert reverted.entries == ()
-    assert ledger_demo.ledger_validate(applied, ledger_demo.LedgerState()).valid
 
 
 def test_daat_context_is_isolated_across_async_tasks() -> None:
     async def dispatch_two_contexts() -> tuple[int, int]:
+        def jesed_read_daat(state: int, delta: int) -> int:
+            ctx_val = int(str(get_daat_context().get("value", -1)))
+            return ctx_val + delta
+
         engine = SephiroticEngine[int, int](
             initial_state=0,
-            jesed_mutate=lambda state, delta: state + delta,
-            guevura_validate=lambda candidate, current: ValidationResult(
-                valid=candidate <= 100,
-                errors=() if candidate <= 100 else ("OVERFLOW",),
-            ),
+            jesed_mutate=jesed_read_daat,
+            guevura_validate=lambda candidate, current: ValidationResult(valid=True),
         )
-        async def one(value: int) -> int:
-            DAAT_ABYSS_BUS.set({"value": value})
-            engine.dispatch(value)
-            await asyncio.sleep(0)
-            return int(DAAT_ABYSS_BUS.get().get("value", -1))
 
-        one_result, other_result = await asyncio.gather(one(10), one(20))
+        async def run_task(secret: int) -> int:
+            await asyncio.sleep(0)
+            engine.dispatch(0, daat_context={"value": secret})
+            return engine.state
+
+        one_result, other_result = await asyncio.gather(run_task(10), run_task(20))
         return one_result, other_result
 
     assert asyncio.run(dispatch_two_contexts()) == (10, 20)

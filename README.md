@@ -150,10 +150,10 @@ sephirotic_flow_architecture/
 Los ejemplos se pueden ejecutar sin API keys ni dependencias externas:
 
 ```bash
-python examples/01_sudoku_kabbalistico/main.py
-python examples/02_ai_swarm_demo/main.py
-python examples/03_zero_gc_game_loop/main.py
-python examples/04_wal_resilient_ledger/main.py
+python examples/ex01_sudoku_kabbalistico/main.py
+python examples/ex02_ai_swarm_demo/main.py
+python examples/ex03_zero_gc_game_loop/main.py
+python examples/ex04_wal_resilient_ledger/main.py
 ```
 
 ---
@@ -182,6 +182,6 @@ Si haces referencia a esta arquitectura en trabajos académicos o proyectos de i
   institution = {Independent Systems Architecture Research},
   year        = {2026},
   version     = {1.1.0},
-  url         = {[https://github.com/ealcober/sephirotic_flow_architecture](https://github.com/ealcober/sephirotic_flow_architecture)}
+  url         = {https://github.com/ealcober/sephirotic_flow_architecture}
 }
 ```
