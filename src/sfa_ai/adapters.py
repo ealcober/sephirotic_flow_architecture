@@ -166,14 +166,22 @@ class OpenAICompatiblePlanner:
         except json.JSONDecodeError as exc:
             raise LLMTransportError(f"El modelo no devolvio JSON valido: {exc.msg}") from exc
 
-        if not isinstance(parsed, dict) or not isinstance(parsed.get("steps"), list):
+        raw_steps: list[object]
+        if isinstance(parsed, list):
+            raw_steps = parsed
+        elif isinstance(parsed, dict) and isinstance(parsed.get("steps"), list):
+            raw_steps = parsed["steps"]
+        else:
             raise LLMTransportError("El JSON del modelo debe contener la lista 'steps'.")
 
         steps: list[ToolCall] = []
-        for idx, item in enumerate(parsed["steps"]):
-            if not isinstance(item, dict) or not isinstance(item.get("tool_name"), str):
+        for idx, item in enumerate(raw_steps):
+            if not isinstance(item, dict):
+                raise LLMTransportError(f"Paso invalido en indice {idx}: debe ser un objeto.")
+            raw_name = item.get("tool_name") or item.get("tool") or item.get("name")
+            if not isinstance(raw_name, str) or not raw_name.strip():
                 raise LLMTransportError(f"Paso invalido en indice {idx}: falta 'tool_name'.")
-            raw_args = item.get("arguments", {})
+            raw_args = item.get("arguments") if "arguments" in item else item.get("args", {})
             if not isinstance(raw_args, dict):
                 raise LLMTransportError(
                     f"Paso invalido en indice {idx}: 'arguments' debe ser objeto."
@@ -182,7 +190,7 @@ class OpenAICompatiblePlanner:
             reasoning = str(item.get("reasoning", ""))
             steps.append(
                 ToolCall(
-                    tool_name=item["tool_name"],
+                    tool_name=raw_name.strip(),
                     arguments=str_args,
                     reasoning=reasoning,
                 )

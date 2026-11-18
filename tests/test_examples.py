@@ -98,3 +98,23 @@ def test_zero_gc_close_is_idempotent() -> None:
     buffer = ZeroGCBuffer(byte_size=128)
     buffer.close()
     buffer.close()
+
+
+def test_ex05_unified_reconciliation_suite() -> None:
+    from examples.ex05_gpt61_sol_reconciliation import main as suite_demo
+
+    outcomes = suite_demo.run_suite(mode="mock")
+    assert len(outcomes) == 3
+    assert outcomes[0].accepted is True and outcomes[0].shin_cycles == 0
+    assert outcomes[1].accepted is True and outcomes[1].shin_cycles == 1
+    assert outcomes[2].accepted is False and outcomes[2].final_steps == ()
+
+
+def test_ex06_hybrid_ai_to_wal_pipeline(tmp_path: Path) -> None:
+    from examples.ex06_hybrid_ledger_ai_pipeline import main as hybrid_demo
+
+    res = hybrid_demo.run_hybrid_pipeline(tmp_path / "hybrid.wal", mode="mock")
+    assert res.accepted is True
+    assert res.shin_cycles == 1
+    assert res.persisted_entries == 2
+    assert sum(res.balances.values()) == 0
