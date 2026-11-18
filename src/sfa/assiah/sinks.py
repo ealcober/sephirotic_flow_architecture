@@ -1,4 +1,5 @@
 from __future__ import annotations
+import os
 from pathlib import Path
 from typing import Generic, Protocol, TypeVar
 
@@ -20,3 +21,4 @@ class WriteAheadLogSink:
         with self._path.open("a", encoding="utf-8") as fh:
             fh.write(view_model + "\n")
             fh.flush()
+            os.fsync(fh.fileno())

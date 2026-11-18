@@ -25,25 +25,39 @@ def get_daat_context() -> dict[str, object]:
 class ZeroGCBuffer:
     """Superposicion fractal de 10 nodos por nivel sobre memoria contigua."""
     def __init__(self, byte_size: int, name: str | None = None) -> None:
+        if byte_size <= 0:
+            raise ValueError("byte_size debe ser mayor que cero.")
         self._shm = SharedMemory(create=True, size=byte_size, name=name)
         if self._shm.buf is None:
             raise RuntimeError("No se pudo asignar el buffer de memoria compartida.")
         self.view: memoryview = self._shm.buf
         self._slices: list[memoryview] = []
+        self._closed = False
 
     def slice_fractal(self, level: int, node: SephirotNode, stride: int) -> memoryview:
+        if self._closed:
+            raise RuntimeError("El buffer Zero-GC ya fue cerrado.")
+        if level < 0:
+            raise ValueError("level debe ser no negativo.")
+        if stride <= 0:
+            raise ValueError("stride debe ser mayor que cero.")
         offset = ((1 << level) * NODES_PER_TREE + int(node)) * stride
+        if offset + stride > self._shm.size:
+            raise ValueError("La vista solicitada excede el tamaño del buffer.")
         subview = self.view[offset : offset + stride]
         self._slices.append(subview)
         return subview
 
     def close(self) -> None:
+        if self._closed:
+            return
         for s in self._slices:
             s.release()
         self._slices.clear()
         self.view.release()
         self._shm.close()
         self._shm.unlink()
+        self._closed = True
 
 
 class SephiroticEngine(Generic[S, I]):
@@ -68,7 +82,8 @@ class SephiroticEngine(Generic[S, I]):
         return self._tiferet_state
 
     def dispatch(self, intent: I, daat_context: dict[str, object] | None = None) -> bool:
-        token = DAAT_ABYSS_BUS.set(daat_context if daat_context is not None else {})
+        context = dict(daat_context) if daat_context is not None else {}
+        token = DAAT_ABYSS_BUS.set(context)
         try:
             candidate = self._jesed(self._tiferet_state, intent)
             for attempt in range(1, self._max_steps + 1):

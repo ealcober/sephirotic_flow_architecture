@@ -9,7 +9,7 @@
 
 Diseñado para sistemas concurrentes críticos, motores de simulación a **60+ FPS** y orquestación segura de **Enjambres Multi-Agente de IA**, SFA resuelve el trilema entre **creatividad estocástica, seguridad determinista y rendimiento en tiempo real**.
 
-> 📄 **Especificación Técnica Completa (Whitepaper):** Consulta el paper doctoral en [`docs/paper/Arquitectura_Sefirotica_Paper_v1.1.0_Final.docx`](docs/paper/Arquitectura_Sefirotica_Paper_v1.1.0_Final.docx).
+> 📄 **Especificación Técnica Completa (Whitepaper):** Consulta el paper técnico en [`docs/paper/Arquitectura_Sefirotica_Final_Definitiva.docx`](docs/paper/Arquitectura_Sefirotica_Final_Definitiva.docx).
 
 ---
 
@@ -143,6 +143,17 @@ sephirotic_flow_architecture/
 ├── LICENSE                 # Licencia MIT
 ├── pyproject.toml          # Configuración de paquete y tipado estricto
 └── README.md
+```
+
+## Ejemplos Ejecutables
+
+Los ejemplos se pueden ejecutar sin API keys ni dependencias externas:
+
+```bash
+python examples/01_sudoku_kabbalistico/main.py
+python examples/02_ai_swarm_demo/main.py
+python examples/03_zero_gc_game_loop/main.py
+python examples/04_wal_resilient_ledger/main.py
 ```
 
 ---

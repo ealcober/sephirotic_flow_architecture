@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+from sfa.assiah.sinks import WriteAheadLogSink
+from sfa.briah.contracts import ValidationResult
+from sfa.yetzirah.engine import SephiroticEngine
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerEntry:
+    account: str
+    amount: int
+    transaction_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerState:
+    entries: tuple[LedgerEntry, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerIntent:
+    entry: LedgerEntry
+    operation: str
+
+
+@dataclass(frozen=True, slots=True)
+class YesodView:
+    balances: tuple[tuple[str, int], ...]
+    total: int
+
+
+class LedgerRota:
+    @property
+    def path_id(self) -> int:
+        return 9
+
+    def forward(self, data: LedgerState) -> str:
+        return ",".join(
+            f"{entry.transaction_id}:{entry.account}:{entry.amount}"
+            for entry in data.entries
+        )
+
+    def backward(self, data: str) -> LedgerState:
+        entries: list[LedgerEntry] = []
+        for encoded in data.split(",") if data else ():
+            transaction_id, account, amount = encoded.split(":")
+            entries.append(LedgerEntry(account, int(amount), transaction_id))
+        return LedgerState(tuple(entries))
+
+
+def ledger_mutate(state: LedgerState, intent: LedgerIntent) -> LedgerState:
+    if intent.operation == "apply":
+        return LedgerState(state.entries + (intent.entry,))
+    if intent.operation == "revert":
+        entries = tuple(entry for entry in state.entries if entry.transaction_id != intent.entry.transaction_id)
+        return LedgerState(entries)
+    return state
+
+
+def ledger_validate(candidate: LedgerState, current: LedgerState) -> ValidationResult:
+    balances: dict[str, int] = {}
+    for entry in candidate.entries:
+        balances[entry.account] = balances.get(entry.account, 0) + entry.amount
+    if balances and sum(balances.values()) != 0:
+        return ValidationResult(False, ("NON_ZERO_LEDGER_BALANCE",))
+    return ValidationResult(True)
+
+
+def project_yesod(state: LedgerState) -> YesodView:
+    balances: dict[str, int] = {}
+    for entry in state.entries:
+        balances[entry.account] = balances.get(entry.account, 0) + entry.amount
+    ordered = tuple(sorted(balances.items()))
+    return YesodView(ordered, sum(balances.values()))
+
+
+def serialize(entry: LedgerEntry) -> str:
+    return json.dumps(
+        {"transaction_id": entry.transaction_id, "account": entry.account, "amount": entry.amount},
+        sort_keys=True,
+    )
+
+
+def replay(path: Path) -> LedgerState:
+    entries: list[LedgerEntry] = []
+    if not path.exists():
+        return LedgerState()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line:
+            continue
+        raw = json.loads(line)
+        entries.append(
+            LedgerEntry(
+                account=str(raw["account"]),
+                amount=int(raw["amount"]),
+                transaction_id=str(raw["transaction_id"]),
+            )
+        )
+    return LedgerState(tuple(entries))
+
+
+def run_demo(log_path: Path) -> tuple[LedgerState, YesodView]:
+    wal = WriteAheadLogSink(log_path)
+    engine = SephiroticEngine[LedgerState, LedgerIntent](
+        initial_state=replay(log_path),
+        jesed_mutate=ledger_mutate,
+        guevura_validate=ledger_validate,
+        max_reconciliation_steps=3,
+    )
+    debit = LedgerEntry("cash", -100, "tx-1")
+    credit = LedgerEntry("sales", 100, "tx-1")
+    for entry in (debit, credit):
+        accepted = engine.dispatch(LedgerIntent(entry, "apply"))
+        if accepted:
+            wal.materialize(serialize(entry))
+    state = engine.state
+    view = project_yesod(state)
+    if view.total != 0:
+        raise RuntimeError("Invariante de balance violada.")
+    rehydrated = replay(log_path)
+    print("Tiféret 5 rehidratado desde WAL")
+    print("Yesod 8:", project_yesod(rehydrated))
+    print("Maljut 9: transacciones persistidas con fsync")
+    return rehydrated, project_yesod(rehydrated)
+
+
+if __name__ == "__main__":
+    run_demo(Path("data/ledger.wal"))

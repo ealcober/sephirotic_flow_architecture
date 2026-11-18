@@ -1,13 +1,12 @@
 cff-version: 1.2.0
 message: "Si utilizas esta arquitectura, sus demostraciones formales o el SDK en tu investigación o software, por favor cítalo utilizando los siguientes metadatos."
-title: "Sephirotic Flow Architecture (SFA): Formalización Fractal, Categórica y Criptográfica para Sistemas Concurrentes Críticos e IA Agéntica"
-version: 1.0.0
+title: "Sephirotic Flow Architecture (SFA): Formalización Fractal, Categórica y Zero-GC para Sistemas Concurrentes Críticos e IA Agéntica"
+version: 1.1.0
 date-released: 2026-11-18
 authors:
-  - family-names: "Apellidos"
-    given-names: "Nombre"
-    orcid: "https://orcid.org/0000-0000-0000-0000"
-repository-code: "https://github.com/tu-usuario/sephirotic-flow-architecture"
+  - family-names: "Alcober"
+    given-names: "E."
+repository-code: "https://github.com/ealcober/sephirotic_flow_architecture"
 license: MIT
 keywords:
   - software-architecture
