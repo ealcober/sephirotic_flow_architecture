@@ -76,7 +76,12 @@ class SwarmOrchestrator:
             shin_reconciler=AgentShinReconciler(planner),
             max_reconciliation_steps=max_reflection_steps,
             on_commit=_record_approved_plan,
+            before_commit=self._materialize_before_commit,
         )
+
+    def _materialize_before_commit(self, committed_state: AgentState) -> None:
+        if self._maljut is not None and committed_state.pending_plan is not None:
+            self._maljut.materialize(committed_state.pending_plan)
 
     @property
     def state(self) -> AgentState:
@@ -94,12 +99,7 @@ class SwarmOrchestrator:
         accepted, committed_state = self._engine.dispatch_result(
             goal, daat_context=daat_context
         )
-        if not accepted or committed_state.pending_plan is None:
-            return False
-
-        if self._maljut is not None:
-            self._maljut.materialize(committed_state.pending_plan)
-        return True
+        return accepted and committed_state.pending_plan is not None
 
     def rollback(self) -> bool:
         return self._engine.undo()

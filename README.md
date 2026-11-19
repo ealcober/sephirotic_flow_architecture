@@ -86,7 +86,7 @@ The system defines **10 canonical node indices `0..9`**. **Daát** (*The Abyss*)
                                                                                                └───────────────────────────────────┘
 ```
 
-### Bidirectional Dynamics (Inspired by Adjoint Functors $F \dashv G$)
+### Bidirectional Dynamics & Left-Inverse Projections (ROTA Protocol)
 
 * **Downward Flow (*Lightning Flash* — $F$):** An intent enters via **Kéter (0)**, is parsed and typed in **Jojmá/Biná (1–2)**, receives isolated context in **Daát**, generates a candidate state in **Jésed (3)**, and is checked by **Guevurá (4)**. If valid, it commits atomically into **Tiféret (5)**, triggers scheduled work in **Nétsaj (6)**, appends a bounded snapshot in **Hod (7)**, projects an immutable *ViewModel* in **Yesod (8)**, and executes physical I/O in **Maljút (9)**.
 * **Upward Flow (*Return Path* — $G$):** External events captured in **Maljút (9)** are normalized in **Yesod (8)** and re-dispatched as domain intents through **Kéter (0)**, while inverse `RotaPath.backward()` transformations enable lossless state rollback and WAL rehydration.

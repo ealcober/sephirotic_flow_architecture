@@ -133,13 +133,19 @@ class AstCodeSafetyGuard:
             "append",
             "capitalize",
             "clear",
+            "combine",
             "copy",
             "count",
+            "date",
+            "day",
             "endswith",
             "extend",
             "find",
             "format",
+            "fromisoformat",
+            "fromtimestamp",
             "get",
+            "hour",
             "index",
             "insert",
             "isalnum",
@@ -147,6 +153,7 @@ class AstCodeSafetyGuard:
             "isdigit",
             "islower",
             "isoformat",
+            "isoweekday",
             "isspace",
             "isupper",
             "items",
@@ -154,22 +161,34 @@ class AstCodeSafetyGuard:
             "keys",
             "lower",
             "lstrip",
+            "microsecond",
+            "minute",
+            "month",
+            "now",
             "pop",
             "quantize",
             "remove",
             "replace",
             "reverse",
             "rstrip",
+            "second",
             "sort",
             "split",
             "splitlines",
             "startswith",
             "strftime",
+            "strptime",
             "strip",
+            "time",
+            "timestamp",
             "title",
+            "today",
             "update",
             "upper",
+            "utcnow",
             "values",
+            "weekday",
+            "year",
         }
     )
 
@@ -192,7 +211,9 @@ class AstCodeSafetyGuard:
     )
 
     MAX_EXPONENT = 1000
+    MAX_SHIFT = 1024
     MAX_REPEAT_FACTOR = 100_000
+    MAX_LOOP_NESTING = 2
 
     def __init__(
         self,
@@ -219,6 +240,55 @@ class AstCodeSafetyGuard:
             errors.extend(self._inspect_ast(code, idx))
         return errors
 
+    def _is_allowlisted_module_member(
+        self,
+        node: ast.AST,
+        imported_modules: dict[str, str],
+    ) -> bool:
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in imported_modules
+        ):
+            mod_name = imported_modules[node.value.id]
+            return node.attr in self._module_attrs[mod_name]
+        return False
+
+    def _check_loop_and_recursion(self, tree: ast.AST, step_idx: int) -> list[str]:
+        violations: list[str] = []
+
+        def visit(node: ast.AST, loop_depth: int, current_fn: str | None) -> None:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for child in ast.iter_child_nodes(node):
+                    visit(child, loop_depth, node.name)
+                return
+
+            if isinstance(node, ast.For):
+                next_depth = loop_depth + 1
+                if next_depth > self.MAX_LOOP_NESTING:
+                    violations.append(
+                        f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_LOOP_NESTING: depth={next_depth}"
+                    )
+                for child in ast.iter_child_nodes(node):
+                    visit(child, next_depth, current_fn)
+                return
+
+            if (
+                current_fn is not None
+                and isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == current_fn
+            ):
+                violations.append(
+                    f"STEP[{step_idx}] FORBIDDEN_RECURSION: '{current_fn}'"
+                )
+
+            for child in ast.iter_child_nodes(node):
+                visit(child, loop_depth, current_fn)
+
+        visit(tree, 0, None)
+        return violations
+
     def _inspect_ast(self, code: str, step_idx: int) -> list[str]:
         try:
             tree = ast.parse(code)
@@ -232,7 +302,7 @@ class AstCodeSafetyGuard:
             for node in ast.walk(tree)
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         }
-        violations: list[str] = []
+        violations: list[str] = self._check_loop_and_recursion(tree, step_idx)
 
         for node in ast.walk(tree):
             if isinstance(node, ast.While):
@@ -246,21 +316,58 @@ class AstCodeSafetyGuard:
                         violations.append(
                             f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_EXPONENT: {node.right.value}"
                         )
-                elif isinstance(node.right, ast.BinOp):
+                else:
                     violations.append(
-                        f"STEP[{step_idx}] FORBIDDEN_NESTED_EXPONENT"
+                        f"STEP[{step_idx}] FORBIDDEN_DYNAMIC_EXPONENT"
+                    )
+
+            elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.LShift):
+                if isinstance(node.right, ast.Constant) and isinstance(
+                    node.right.value, int
+                ):
+                    if abs(node.right.value) > self.MAX_SHIFT:
+                        violations.append(
+                            f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_SHIFT: {node.right.value}"
+                        )
+                else:
+                    violations.append(
+                        f"STEP[{step_idx}] FORBIDDEN_DYNAMIC_SHIFT"
                     )
 
             elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
-                for operand in (node.left, node.right):
-                    if (
-                        isinstance(operand, ast.Constant)
-                        and isinstance(operand.value, int)
-                        and abs(operand.value) > self.MAX_REPEAT_FACTOR
+                seq_types = (ast.List, ast.Tuple, ast.Constant)
+                is_seq_repeat = (
+                    isinstance(node.left, (ast.List, ast.Tuple))
+                    or isinstance(node.right, (ast.List, ast.Tuple))
+                    or (
+                        isinstance(node.left, ast.Constant)
+                        and isinstance(node.left.value, (str, bytes))
+                    )
+                    or (
+                        isinstance(node.right, ast.Constant)
+                        and isinstance(node.right.value, (str, bytes))
+                    )
+                )
+                if is_seq_repeat:
+                    other = node.right if isinstance(node.left, seq_types) else node.left
+                    if not (
+                        isinstance(other, ast.Constant)
+                        and isinstance(other.value, int)
+                        and abs(other.value) <= self.MAX_REPEAT_FACTOR
                     ):
                         violations.append(
-                            f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_ALLOCATION: {operand.value}"
+                            f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_ALLOCATION"
                         )
+                else:
+                    for operand in (node.left, node.right):
+                        if (
+                            isinstance(operand, ast.Constant)
+                            and isinstance(operand.value, int)
+                            and abs(operand.value) > self.MAX_REPEAT_FACTOR
+                        ):
+                            violations.append(
+                                f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_ALLOCATION: {operand.value}"
+                            )
 
             elif isinstance(node, ast.Import):
                 for alias in node.names:
@@ -305,9 +412,13 @@ class AstCodeSafetyGuard:
                             f"STEP[{step_idx}] FORBIDDEN_MODULE_ATTR: '{mod_name}.{node.attr}'"
                         )
                 elif isinstance(node.value, ast.Attribute):
-                    violations.append(
-                        f"STEP[{step_idx}] FORBIDDEN_CHAINED_ATTRIBUTE: '{node.attr}'"
-                    )
+                    if not (
+                        self._is_allowlisted_module_member(node.value, imported_modules)
+                        and node.attr in self.SAFE_VALUE_METHODS
+                    ):
+                        violations.append(
+                            f"STEP[{step_idx}] FORBIDDEN_CHAINED_ATTRIBUTE: '{node.attr}'"
+                        )
 
             elif isinstance(node, ast.Call):
                 if isinstance(node.func, ast.Name):
@@ -336,16 +447,17 @@ class AstCodeSafetyGuard:
 
 
 class SqlReadOnlyGuard:
-    """Exige consultas SQL de solo lectura (SELECT/WITH/EXPLAIN) sin mutaciones ni funciones peligrosas."""
+    """Exige consultas SQL de solo lectura (SELECT/WITH/EXPLAIN) sin mutaciones ni funciones DoS/disco."""
 
     ALLOWED_PREFIX = re.compile(r"^\s*(SELECT|WITH|EXPLAIN)\b", re.IGNORECASE)
     MYSQL_EXEC_COMMENT = re.compile(r"/\*!")
+    DOLLAR_QUOTE_PATTERN = re.compile(r"\$\$|\$[A-Za-z_][A-Za-z0-9_]*\$")
     FORBIDDEN_KEYWORDS = re.compile(
-        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|CALL|DO|SET|LOAD|HANDLER|LOCK|UNLOCK|VACUUM|REINDEX|CLUSTER|REFRESH|ATTACH|DETACH|PRAGMA|COPY|INTO|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_DIR|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|LOAD_EXTENSION|DBLINK|DBLINK_EXEC|LO_IMPORT|LO_EXPORT|LOAD_FILE|FOR\s+UPDATE|FOR\s+SHARE)\b",
+        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|CALL|DO|SET|LOAD|HANDLER|LOCK|UNLOCK|VACUUM|REINDEX|CLUSTER|REFRESH|ATTACH|DETACH|PRAGMA|COPY|INTO|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_DIR|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_SLEEP|SLEEP|BENCHMARK|RANDOMBLOB|ZEROBLOB|GENERATE_SERIES|DBMS_LOCK|LOAD_EXTENSION|DBLINK|DBLINK_EXEC|LO_IMPORT|LO_EXPORT|LOAD_FILE|FOR\s+UPDATE|FOR\s+SHARE)\b",
         re.IGNORECASE,
     )
     COMMENT_PATTERN = re.compile(r"--.*?$|/\*.*?\*/", re.MULTILINE | re.DOTALL)
-    STRING_LITERAL_PATTERN = re.compile(r"'(?:''|[^'])*'")
+    STRING_LITERAL_PATTERN = re.compile(r"'(?:\\.|''|[^'\\])*'")
 
     def __init__(self, sql_tool_name: str = "sql_query") -> None:
         self._tool = sql_tool_name
@@ -358,6 +470,9 @@ class SqlReadOnlyGuard:
             raw_query = str(step.arguments.get("query", ""))
             if self.MYSQL_EXEC_COMMENT.search(raw_query):
                 errors.append(f"STEP[{idx}] FORBIDDEN_EXECUTABLE_SQL_COMMENT")
+                continue
+            if self.DOLLAR_QUOTE_PATTERN.search(raw_query):
+                errors.append(f"STEP[{idx}] FORBIDDEN_DOLLAR_QUOTING")
                 continue
 
             no_comments = self.COMMENT_PATTERN.sub(" ", raw_query).strip()

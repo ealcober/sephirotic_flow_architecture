@@ -12,7 +12,6 @@ from sfa.briah.contracts import RotaPath, ShinReconciler, ValidationResult
 S = TypeVar("S")
 I = TypeVar("I")
 
-# DAAT: Bus contextual transversal efimero (no es una Sefira persistente)
 DAAT_ABYSS_BUS: ContextVar[dict[str, object] | None] = ContextVar(
     "daat_abyss_bus", default=None
 )
@@ -107,7 +106,7 @@ class ZeroGCBuffer:
 
 
 class SephiroticEngine(Generic[S, I]):
-    """Motor Sefirotico Determinista con CAS optimista real y commit atomico en Tiferet."""
+    """Motor Sefirotico Determinista con CAS optimista real, WAL pre-commit y Undo/Redo."""
 
     def __init__(
         self,
@@ -129,6 +128,7 @@ class SephiroticEngine(Generic[S, I]):
         self._tiferet_state: S = initial_state
         self._version: int = 0
         self._hod_history: collections.deque[S] = collections.deque(maxlen=max_history)
+        self._redo_history: collections.deque[S] = collections.deque(maxlen=max_history)
         self._lock = threading.RLock()
         self._jesed = jesed_mutate
         self._guevura = guevura_validate
@@ -154,7 +154,6 @@ class SephiroticEngine(Generic[S, I]):
         intent: I,
         daat_context: dict[str, object] | None = None,
     ) -> tuple[bool, S]:
-        """Despacha una intencion con control de concurrencia optimista (CAS) real."""
         token = DAAT_ABYSS_BUS.set(daat_context if daat_context is not None else {})
         try:
             for _cas_attempt in range(self._max_cas_retries):
@@ -191,6 +190,7 @@ class SephiroticEngine(Generic[S, I]):
                     if self._before_commit is not None:
                         self._before_commit(committed)
                     self._hod_history.append(self._tiferet_state)
+                    self._redo_history.clear()
                     self._tiferet_state = committed
                     self._version += 1
                     return True, committed
@@ -210,10 +210,23 @@ class SephiroticEngine(Generic[S, I]):
             previous_state = self._hod_history.pop()
             if self._before_commit is not None:
                 self._before_commit(previous_state)
+            self._redo_history.append(self._tiferet_state)
             self._tiferet_state = previous_state
             self._version += 1
             if self._on_undo is not None:
                 self._on_undo(previous_state)
+            return True
+
+    def redo(self) -> bool:
+        with self._lock:
+            if not self._redo_history:
+                return False
+            next_state = self._redo_history.pop()
+            if self._before_commit is not None:
+                self._before_commit(next_state)
+            self._hod_history.append(self._tiferet_state)
+            self._tiferet_state = next_state
+            self._version += 1
             return True
 
 

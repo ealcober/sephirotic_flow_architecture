@@ -170,3 +170,121 @@ def test_rota_algebraic_roundtrip_with_colons_and_commas() -> None:
         )
     )
     assert verify_rota_roundtrip(LedgerRota(), sample) is True
+
+
+def test_engine_undo_and_redo_cycle() -> None:
+    engine = SephiroticEngine[int, int](
+        initial_state=10,
+        jesed_mutate=lambda s, d: s + d,
+        guevura_validate=lambda c, s: ValidationResult(valid=True),
+    )
+    assert engine.dispatch(5) is True
+    assert engine.state == 15
+    assert engine.undo() is True
+    assert engine.state == 10
+    assert engine.redo() is True
+    assert engine.state == 15
+
+
+def test_causal_commit_order_and_write_ahead_atomicity_with_maljut() -> None:
+    class EchoPlanner:
+        def propose(
+            self,
+            goal: str,
+            state: AgentState,
+            feedback: tuple[str, ...] = (),
+        ) -> AgentPlan:
+            return AgentPlan(
+                goal=goal,
+                steps=(ToolCall("sql_query", {"query": f"SELECT '{goal}';"}),),
+            )
+
+    class OrderedSink:
+        def __init__(self) -> None:
+            self.materialized_goals: list[str] = []
+
+        def materialize(self, view_model: AgentPlan) -> None:
+            self.materialized_goals.append(view_model.goal)
+
+    sink = OrderedSink()
+    swarm = SwarmOrchestrator(
+        planner=EchoPlanner(),
+        guard=CompositeGuevuraGuard(
+            rules=(ToolAllowlistGuard(frozenset({"sql_query"})), SqlReadOnlyGuard())
+        ),
+        maljut_sink=sink,
+    )
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(swarm.execute_goal, [f"g-{i}" for i in range(8)]))
+
+    assert all(results)
+    assert sink.materialized_goals == [p.goal for p in swarm.state.approved_plans]
+
+    class FailingSink:
+        def materialize(self, view_model: AgentPlan) -> None:
+            raise OSError("Simulated disk I/O failure before fsync")
+
+    failing_swarm = SwarmOrchestrator(
+        planner=EchoPlanner(),
+        guard=CompositeGuevuraGuard(
+            rules=(ToolAllowlistGuard(frozenset({"sql_query"})), SqlReadOnlyGuard())
+        ),
+        maljut_sink=FailingSink(),
+    )
+    try:
+        failing_swarm.execute_goal("should-rollback-ram")
+    except OSError:
+        pass
+    assert failing_swarm.state.approved_plans == ()
+    assert failing_swarm.state.pending_plan is None
+
+
+def test_legitimate_datetime_and_decimal_pass_while_dos_and_sql_tricks_fail() -> None:
+    guard = CompositeGuevuraGuard(
+        rules=(
+            ToolAllowlistGuard(frozenset({"python_exec", "sql_query"})),
+            AstCodeSafetyGuard(),
+            SqlReadOnlyGuard(),
+        )
+    )
+    legit_plan = AgentPlan(
+        goal="Legit datetime and SQL escape",
+        steps=(
+            ToolCall(
+                "python_exec",
+                {
+                    "code": (
+                        "import datetime\n"
+                        "import decimal\n"
+                        "ts = datetime.datetime.now().isoformat()\n"
+                        "amt = decimal.Decimal('10.50').quantize(decimal.Decimal('0.01'))\n"
+                    )
+                },
+            ),
+            ToolCall(
+                "sql_query",
+                {"query": "SELECT id FROM logs WHERE note = 'user\\'s DELETE attempt';"},
+            ),
+        ),
+    )
+    assert guard.validate(AgentState(pending_plan=legit_plan), AgentState()).valid is True
+
+    dos_and_sql_plan = AgentPlan(
+        goal="DoS and SQL bypasses",
+        steps=(
+            ToolCall("python_exec", {"code": "x = 1 << 10000000"}),
+            ToolCall("python_exec", {"code": "y = [1] * (1000 * 1000)"}),
+            ToolCall("python_exec", {"code": "def f(n):\n    return f(n)\nf(1)"}),
+            ToolCall("sql_query", {"query": "SELECT pg_sleep(3600);"}),
+            ToolCall("sql_query", {"query": "SELECT randomblob(1000000000);"}),
+            ToolCall("sql_query", {"query": "SELECT $$DROP TABLE users$$;"}),
+        ),
+    )
+    verdict = guard.validate(AgentState(pending_plan=dos_and_sql_plan), AgentState())
+    assert verdict.valid is False
+    assert any("FORBIDDEN_EXCESSIVE_SHIFT" in e for e in verdict.errors)
+    assert any("FORBIDDEN_EXCESSIVE_ALLOCATION" in e for e in verdict.errors)
+    assert any("FORBIDDEN_RECURSION" in e for e in verdict.errors)
+    assert any("PG_SLEEP" in e for e in verdict.errors)
+    assert any("RANDOMBLOB" in e for e in verdict.errors)
+    assert any("FORBIDDEN_DOLLAR_QUOTING" in e for e in verdict.errors)
