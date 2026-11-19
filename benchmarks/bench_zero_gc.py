@@ -30,7 +30,6 @@ class BenchmarkReport:
     zgc_p99_us: float
     heap_p99_us: float
     zgc_hot_heap_net_bytes: int
-    zgc_hot_heap_net_bytes: int
     zgc_hot_heap_peak_bytes: int
     heap_hot_heap_peak_bytes: int
 
