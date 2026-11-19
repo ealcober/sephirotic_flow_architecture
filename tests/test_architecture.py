@@ -263,7 +263,7 @@ def test_legitimate_datetime_and_decimal_pass_while_dos_and_sql_tricks_fail() ->
             ),
             ToolCall(
                 "sql_query",
-                {"query": "SELECT id FROM logs WHERE note = 'user\\'s DELETE attempt';"},
+                {"query": "SELECT id FROM logs WHERE note = 'user''s DELETE attempt';"},
             ),
         ),
     )
@@ -288,3 +288,96 @@ def test_legitimate_datetime_and_decimal_pass_while_dos_and_sql_tricks_fail() ->
     assert any("PG_SLEEP" in e for e in verdict.errors)
     assert any("RANDOMBLOB" in e for e in verdict.errors)
     assert any("FORBIDDEN_DOLLAR_QUOTING" in e for e in verdict.errors)
+
+
+def test_wal_truncates_corrupt_tail_so_subsequent_writes_recover(tmp_path: Path) -> None:
+    wal_file = tmp_path / "recover_and_append.wal"
+    wal1 = WriteAheadLogSink(wal_file)
+    wal1.materialize_batch(['{"tx":1,"amt":-100}', '{"tx":1,"amt":100}'])
+
+    with wal_file.open("ab") as fh:
+        fh.write(b'2|badcrc00|["truncated"')
+
+    wal2 = WriteAheadLogSink(wal_file)
+    wal2.materialize_batch(['{"tx":2,"amt":-50}', '{"tx":2,"amt":50}'])
+
+    wal3 = WriteAheadLogSink(wal_file)
+    recovered = wal3.recover_batches()
+    assert len(recovered) == 2
+    assert len(recovered[1]) == 2
+
+
+def test_undo_and_redo_preserve_history_if_before_commit_fails() -> None:
+    should_fail = False
+
+    def flaky_persist(state: int) -> None:
+        if should_fail:
+            raise OSError("Disk I/O error during rollback")
+
+    engine = SephiroticEngine[int, int](
+        initial_state=1,
+        jesed_mutate=lambda s, d: s + d,
+        guevura_validate=lambda c, s: ValidationResult(valid=True),
+        before_commit=flaky_persist,
+    )
+    assert engine.dispatch(9) is True
+    assert engine.state == 10
+
+    should_fail = True
+    try:
+        engine.undo()
+    except OSError:
+        pass
+    assert engine.state == 10
+
+    should_fail = False
+    assert engine.undo() is True
+    assert engine.state == 1
+
+
+def test_zerogc_slice_typed_releases_cast_views_cleanly() -> None:
+    from sfa.atziluth.axioms import SephirotNode
+    from sfa.yetzirah.engine import ZeroGCBuffer
+
+    buf = ZeroGCBuffer(byte_size=80, stride=8)
+    view = buf.slice_typed(level=0, node=SephirotNode.KETER, format_char="d")
+    view[0] = 3.14159
+    assert view[0] == 3.14159
+    buf.close()
+
+
+def test_blocks_mutual_recursion_comprehension_nesting_huge_range_and_backslash_sql() -> None:
+    guard = CompositeGuevuraGuard(
+        rules=(
+            ToolAllowlistGuard(frozenset({"python_exec", "sql_query"})),
+            AstCodeSafetyGuard(),
+            SqlReadOnlyGuard(),
+        )
+    )
+    plan = AgentPlan(
+        goal="Subtle bypasses",
+        steps=(
+            ToolCall(
+                "python_exec",
+                {"code": "def f(n):\n    return g(n)\ndef g(n):\n    return f(n)\nf(1)"},
+            ),
+            ToolCall(
+                "python_exec",
+                {"code": "x = [[[i for i in range(5)] for j in range(5)] for k in range(5)]"},
+            ),
+            ToolCall(
+                "python_exec",
+                {"code": "total = sum(range(10**12))"},
+            ),
+            ToolCall(
+                "sql_query",
+                {"query": r"SELECT * FROM users WHERE name = 'admin\' ; DROP TABLE users -- '"},
+            ),
+        ),
+    )
+    verdict = guard.validate(AgentState(pending_plan=plan), AgentState())
+    assert verdict.valid is False
+    assert any("FORBIDDEN_RECURSION" in e for e in verdict.errors)
+    assert any("FORBIDDEN_EXCESSIVE_LOOP_NESTING" in e for e in verdict.errors)
+    assert any("FORBIDDEN_EXCESSIVE_EXPONENT_VALUE" in e for e in verdict.errors)
+    assert any("FORBIDDEN_BACKSLASH_ESCAPE" in e for e in verdict.errors)

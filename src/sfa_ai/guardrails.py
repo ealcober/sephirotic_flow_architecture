@@ -28,7 +28,7 @@ class ToolAllowlistGuard:
 
 
 class AstCodeSafetyGuard:
-    """Analizador AST basado en lista blanca estricta de modulos, atributos y llamadas."""
+    """Analizador AST basado en lista blanca estricta de modulos, atributos, llamadas y ciclos."""
 
     ALLOWED_MODULE_ATTRS: dict[str, frozenset[str]] = {
         "math": frozenset(
@@ -210,8 +210,9 @@ class AstCodeSafetyGuard:
         }
     )
 
-    MAX_EXPONENT = 1000
-    MAX_SHIFT = 1024
+    MAX_EXPONENT = 64
+    MAX_SHIFT = 64
+    MAX_INT_VALUE = 10_000_000
     MAX_REPEAT_FACTOR = 100_000
     MAX_LOOP_NESTING = 2
 
@@ -256,9 +257,11 @@ class AstCodeSafetyGuard:
 
     def _check_loop_and_recursion(self, tree: ast.AST, step_idx: int) -> list[str]:
         violations: list[str] = []
+        call_graph: dict[str, set[str]] = {}
 
         def visit(node: ast.AST, loop_depth: int, current_fn: str | None) -> None:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                call_graph.setdefault(node.name, set())
                 for child in ast.iter_child_nodes(node):
                     visit(child, loop_depth, node.name)
                 return
@@ -273,20 +276,52 @@ class AstCodeSafetyGuard:
                     visit(child, next_depth, current_fn)
                 return
 
+            if isinstance(
+                node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+            ):
+                next_depth = loop_depth + len(node.generators)
+                if next_depth > self.MAX_LOOP_NESTING:
+                    violations.append(
+                        f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_LOOP_NESTING: depth={next_depth}"
+                    )
+                for child in ast.iter_child_nodes(node):
+                    visit(child, next_depth, current_fn)
+                return
+
             if (
                 current_fn is not None
                 and isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Name)
-                and node.func.id == current_fn
             ):
-                violations.append(
-                    f"STEP[{step_idx}] FORBIDDEN_RECURSION: '{current_fn}'"
-                )
+                call_graph.setdefault(current_fn, set()).add(node.func.id)
 
             for child in ast.iter_child_nodes(node):
                 visit(child, loop_depth, current_fn)
 
         visit(tree, 0, None)
+
+        state_map: dict[str, int] = {}
+
+        def dfs(fn_name: str) -> bool:
+            state_map[fn_name] = 1
+            for callee in call_graph.get(fn_name, ()):
+                if callee not in call_graph:
+                    continue
+                callee_state = state_map.get(callee, 0)
+                if callee_state == 1:
+                    violations.append(
+                        f"STEP[{step_idx}] FORBIDDEN_RECURSION: '{fn_name} -> {callee}'"
+                    )
+                    return True
+                if callee_state == 0 and dfs(callee):
+                    return True
+            state_map[fn_name] = 2
+            return False
+
+        for fn in call_graph:
+            if state_map.get(fn, 0) == 0:
+                dfs(fn)
+
         return violations
 
     def _inspect_ast(self, code: str, step_idx: int) -> list[str]:
@@ -308,6 +343,12 @@ class AstCodeSafetyGuard:
             if isinstance(node, ast.While):
                 violations.append(f"STEP[{step_idx}] FORBIDDEN_UNBOUNDED_LOOP: 'while'")
 
+            elif isinstance(node, ast.Constant) and isinstance(node.value, int):
+                if abs(node.value) > self.MAX_INT_VALUE:
+                    violations.append(
+                        f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_CONSTANT: {node.value}"
+                    )
+
             elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
                 if isinstance(node.right, ast.Constant) and isinstance(
                     node.right.value, (int, float)
@@ -316,6 +357,20 @@ class AstCodeSafetyGuard:
                         violations.append(
                             f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_EXPONENT: {node.right.value}"
                         )
+                    elif (
+                        isinstance(node.left, ast.Constant)
+                        and isinstance(node.left.value, (int, float))
+                        and abs(node.left.value) > 1
+                        and node.right.value > 0
+                    ):
+                        try:
+                            evaluated = abs(node.left.value) ** node.right.value
+                        except OverflowError:
+                            evaluated = self.MAX_INT_VALUE + 1
+                        if evaluated > self.MAX_INT_VALUE:
+                            violations.append(
+                                f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_EXPONENT_VALUE"
+                            )
                 else:
                     violations.append(
                         f"STEP[{step_idx}] FORBIDDEN_DYNAMIC_EXPONENT"
@@ -447,17 +502,18 @@ class AstCodeSafetyGuard:
 
 
 class SqlReadOnlyGuard:
-    """Exige consultas SQL de solo lectura (SELECT/WITH/EXPLAIN) sin mutaciones ni funciones DoS/disco."""
+    """Exige consultas SQL de solo lectura (SELECT/WITH/EXPLAIN) sin mutaciones ni evasiones de escape."""
 
     ALLOWED_PREFIX = re.compile(r"^\s*(SELECT|WITH|EXPLAIN)\b", re.IGNORECASE)
     MYSQL_EXEC_COMMENT = re.compile(r"/\*!")
     DOLLAR_QUOTE_PATTERN = re.compile(r"\$\$|\$[A-Za-z_][A-Za-z0-9_]*\$")
+    BACKSLASH_ESCAPE_PATTERN = re.compile(r"\\'")
     FORBIDDEN_KEYWORDS = re.compile(
         r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|CALL|DO|SET|LOAD|HANDLER|LOCK|UNLOCK|VACUUM|REINDEX|CLUSTER|REFRESH|ATTACH|DETACH|PRAGMA|COPY|INTO|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_DIR|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_SLEEP|SLEEP|BENCHMARK|RANDOMBLOB|ZEROBLOB|GENERATE_SERIES|DBMS_LOCK|LOAD_EXTENSION|DBLINK|DBLINK_EXEC|LO_IMPORT|LO_EXPORT|LOAD_FILE|FOR\s+UPDATE|FOR\s+SHARE)\b",
         re.IGNORECASE,
     )
     COMMENT_PATTERN = re.compile(r"--.*?$|/\*.*?\*/", re.MULTILINE | re.DOTALL)
-    STRING_LITERAL_PATTERN = re.compile(r"'(?:\\.|''|[^'\\])*'")
+    STRING_LITERAL_PATTERN = re.compile(r"'(?:''|[^'])*'")
 
     def __init__(self, sql_tool_name: str = "sql_query") -> None:
         self._tool = sql_tool_name
@@ -473,6 +529,9 @@ class SqlReadOnlyGuard:
                 continue
             if self.DOLLAR_QUOTE_PATTERN.search(raw_query):
                 errors.append(f"STEP[{idx}] FORBIDDEN_DOLLAR_QUOTING")
+                continue
+            if self.BACKSLASH_ESCAPE_PATTERN.search(raw_query):
+                errors.append(f"STEP[{idx}] FORBIDDEN_BACKSLASH_ESCAPE")
                 continue
 
             no_comments = self.COMMENT_PATTERN.sub(" ", raw_query).strip()

@@ -5,7 +5,7 @@ import threading
 import weakref
 from contextvars import ContextVar
 from multiprocessing.shared_memory import SharedMemory
-from typing import Callable, Generic, TypeVar
+from typing import Callable, Generic, Literal, TypeVar, overload
 from sfa.atziluth.axioms import NODES_PER_TREE, SephirotNode
 from sfa.briah.contracts import RotaPath, ShinReconciler, ValidationResult
 
@@ -37,7 +37,7 @@ def _cleanup_shm(shm: SharedMemory) -> None:
 
 
 class ZeroGCBuffer:
-    """Superposicion contigua de 10 nodos por nivel sobre SharedMemory sin heap en hot loop."""
+    """Buffer contiguo 2D [niveles][10 nodos] sobre SharedMemory sin heap en hot loop."""
 
     NODES_PER_TREE: int = NODES_PER_TREE
 
@@ -54,9 +54,9 @@ class ZeroGCBuffer:
         self._shm = SharedMemory(create=True, size=byte_size, name=name)
         if self._shm.buf is None:
             raise RuntimeError("No se pudo asignar el buffer de memoria compartida.")
-        self.view: memoryview = self._shm.buf
+        self.view: memoryview[int] = self._shm.buf
         self._fixed_stride: int | None = stride
-        self._slices: list[memoryview] = []
+        self._slices: list[memoryview[int] | memoryview[float]] = []
         self._closed = False
         self._finalizer = weakref.finalize(self, _cleanup_shm, self._shm)
 
@@ -71,7 +71,7 @@ class ZeroGCBuffer:
         level: int,
         node: SephirotNode,
         stride: int | None = None,
-    ) -> memoryview:
+    ) -> memoryview[int]:
         if self._closed:
             raise RuntimeError("El buffer Zero-GC ya fue cerrado.")
         if level < 0:
@@ -93,20 +93,54 @@ class ZeroGCBuffer:
         self._slices.append(subview)
         return subview
 
+    @overload
+    def slice_typed(
+        self,
+        level: int,
+        node: SephirotNode,
+        format_char: Literal["f", "@f", "d", "@d"] = ...,
+        stride: int | None = None,
+    ) -> memoryview[float]: ...
+
+    @overload
+    def slice_typed(
+        self,
+        level: int,
+        node: SephirotNode,
+        format_char: Literal["b", "B", "h", "H", "i", "I", "l", "L", "q", "Q"],
+        stride: int | None = None,
+    ) -> memoryview[int]: ...
+
+    def slice_typed(
+        self,
+        level: int,
+        node: SephirotNode,
+        format_char: Literal[
+            "f", "@f", "d", "@d", "b", "B", "h", "H", "i", "I", "l", "L", "q", "Q"
+        ] = "d",
+        stride: int | None = None,
+    ) -> memoryview[float] | memoryview[int]:
+        """Devuelve una vista tipada (ej. 'd' para float64) rastreada para cierre seguro."""
+        raw_view = self.slice_fractal(level=level, node=node, stride=stride)
+        typed_view: memoryview[float] | memoryview[int] = raw_view.cast(format_char)
+        self._slices.append(typed_view)
+        return typed_view
+
     def close(self) -> None:
         if self._closed:
             return
-        for s in self._slices:
+        for s in reversed(self._slices):
             s.release()
         self._slices.clear()
         self.view.release()
         self._finalizer.detach()
-        _cleanup_shm(self._shm)
+        self._shm.close()
+        self._shm.unlink()
         self._closed = True
 
 
 class SephiroticEngine(Generic[S, I]):
-    """Motor Sefirotico Determinista con CAS optimista real, WAL pre-commit y Undo/Redo."""
+    """Motor Sefirotico Determinista con CAS optimista, WAL pre-commit y Undo/Redo atomico."""
 
     def __init__(
         self,
@@ -207,9 +241,10 @@ class SephiroticEngine(Generic[S, I]):
         with self._lock:
             if not self._hod_history:
                 return False
-            previous_state = self._hod_history.pop()
+            previous_state = self._hod_history[-1]
             if self._before_commit is not None:
                 self._before_commit(previous_state)
+            self._hod_history.pop()
             self._redo_history.append(self._tiferet_state)
             self._tiferet_state = previous_state
             self._version += 1
@@ -221,9 +256,10 @@ class SephiroticEngine(Generic[S, I]):
         with self._lock:
             if not self._redo_history:
                 return False
-            next_state = self._redo_history.pop()
+            next_state = self._redo_history[-1]
             if self._before_commit is not None:
                 self._before_commit(next_state)
+            self._redo_history.pop()
             self._hod_history.append(self._tiferet_state)
             self._tiferet_state = next_state
             self._version += 1

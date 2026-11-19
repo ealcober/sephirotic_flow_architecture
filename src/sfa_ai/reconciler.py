@@ -6,6 +6,9 @@ from sfa.yetzirah.engine import SephiroticEngine, get_daat_context
 from sfa_ai.guardrails import CompositeGuevuraGuard
 from sfa_ai.models import AgentPlan, AgentState, LLMPlanner
 
+MAX_APPROVED_HISTORY = 256
+MAX_ENTROPY_TRACES = 64
+
 
 class AgentShinReconciler:
     """Operador Shin en Daat: asimila alucinaciones y guia la auto-correccion."""
@@ -23,7 +26,7 @@ class AgentShinReconciler:
 
         goal = candidate.pending_plan.goal
         trace_entry = f"[Shin-Cycle {attempt}] {'; '.join(errors)}"
-        updated_traces = candidate.entropy_traces + (trace_entry,)
+        updated_traces = (candidate.entropy_traces + (trace_entry,))[-MAX_ENTROPY_TRACES:]
 
         try:
             daat_ctx = get_daat_context()
@@ -52,9 +55,10 @@ class AgentShinReconciler:
 def _record_approved_plan(state: AgentState) -> AgentState:
     if state.pending_plan is None:
         return state
+    bounded_plans = (state.approved_plans + (state.pending_plan,))[-MAX_APPROVED_HISTORY:]
     return replace(
         state,
-        approved_plans=state.approved_plans + (state.pending_plan,),
+        approved_plans=bounded_plans,
     )
 
 

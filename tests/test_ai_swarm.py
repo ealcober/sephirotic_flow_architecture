@@ -39,7 +39,7 @@ class SelfCorrectingMockLLM:
 
 
 class StubbornHallucinatingLLM:
-    """Simula un agente incorregible para probar el limite acotado de Banach."""
+    """Simula un agente incorregible para probar la terminacion acotada en k pasos."""
     def propose(
         self,
         goal: str,

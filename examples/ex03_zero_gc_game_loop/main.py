@@ -14,12 +14,11 @@ class FractalGameLoop:
     def __init__(self, levels: int = LEVELS) -> None:
         self.levels = levels
         total_slots = levels * 10
-        self.buffer = ZeroGCBuffer(byte_size=total_slots * STRIDE_BYTES)
+        self.buffer = ZeroGCBuffer(byte_size=total_slots * STRIDE_BYTES, stride=STRIDE_BYTES)
         self._typed_slices: list[memoryview[float]] = []
         for level in range(levels):
             for node in SephirotNode:
-                raw_slice = self.buffer.slice_fractal(level=level, node=node, stride=STRIDE_BYTES)
-                float_view = raw_slice.cast("d")
+                float_view = self.buffer.slice_typed(level=level, node=node, format_char="d")
                 float_view[0] = float(level * 10 + int(node))
                 self._typed_slices.append(float_view)
 
@@ -28,8 +27,6 @@ class FractalGameLoop:
             slot[0] += delta * ((idx % 10) + 1)
 
     def close(self) -> None:
-        for slot in self._typed_slices:
-            slot.release()
         self._typed_slices.clear()
         self.buffer.close()
 

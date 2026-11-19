@@ -35,13 +35,13 @@ class BenchmarkReport:
 
 def _measure_zgc(levels: int, iterations: int) -> tuple[float, float, float, int]:
     total_slots = levels * NODES_PER_TREE
-    buf = ZeroGCBuffer(byte_size=total_slots * STRIDE_BYTES)
+    buf = ZeroGCBuffer(byte_size=total_slots * STRIDE_BYTES, stride=STRIDE_BYTES)
     slices: list[memoryview[float]] = []
 
     try:
         for lvl in range(levels):
             for node in SephirotNode:
-                sv = buf.slice_fractal(level=lvl, node=node, stride=STRIDE_BYTES).cast("d")
+                sv = buf.slice_typed(level=lvl, node=node, format_char="d")
                 sv[0] = 100.0
                 sv[1] = 0.25
                 slices.append(sv)
@@ -75,8 +75,6 @@ def _measure_zgc(levels: int, iterations: int) -> tuple[float, float, float, int
         p99_us = latencies_ns[int(iterations * 0.99)] / 1000.0
         return ticks_per_sec, avg_us, p99_us, peak_bytes
     finally:
-        for sv in slices:
-            sv.release()
         slices.clear()
         buf.close()
 
