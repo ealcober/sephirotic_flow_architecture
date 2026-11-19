@@ -659,3 +659,125 @@ def test_all_ten_sephirot_hooks_and_new_guardrail_bypasses() -> None:
     assert any("FORBIDDEN_SQL_OP: 'UNION'" in e for e in verdict.errors)
     assert any("FORBIDDEN_SQL_OP: 'REPEAT'" in e for e in verdict.errors)
     assert any("FORBIDDEN_SQL_TABLE: 'secret_keys'" in e for e in verdict.errors)
+
+
+def test_concurrent_maljut_failure_retracts_failed_plan_even_when_other_thread_commits_first() -> None:
+    import threading
+
+    proceed_fail = threading.Event()
+
+    class TwoThreadPlanner:
+        def propose(
+            self,
+            goal: str,
+            state: AgentState,
+            feedback: tuple[str, ...] = (),
+        ) -> AgentPlan:
+            return AgentPlan(
+                goal=goal,
+                steps=(ToolCall("sql_query", {"query": f"SELECT '{goal}';"}),),
+            )
+
+    class InterleavedSink:
+        def materialize(self, view_model: AgentPlan) -> None:
+            if view_model.goal == "thread-1-fail":
+                proceed_fail.wait(timeout=2.0)
+                raise OSError("Simulated I/O failure after thread-2 committed")
+
+    swarm = SwarmOrchestrator(
+        planner=TwoThreadPlanner(),
+        guard=CompositeGuevuraGuard(
+            rules=(ToolAllowlistGuard(frozenset({"sql_query"})), SqlReadOnlyGuard())
+        ),
+        maljut_sink=InterleavedSink(),
+    )
+
+    def run_t1() -> None:
+        try:
+            swarm.execute_goal("thread-1-fail")
+        except OSError:
+            pass
+
+    def run_t2() -> bool:
+        res = swarm.execute_goal("thread-2-ok")
+        proceed_fail.set()
+        return res
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(run_t1)
+        f2 = pool.submit(run_t2)
+        assert f2.result(timeout=2.0) is True
+        f1.result(timeout=2.0)
+
+    approved_goals = [p.goal for p in swarm.state.approved_plans]
+    assert approved_goals == ["thread-2-ok"]
+
+
+def test_blocks_quoted_table_comma_join_advisory_lock_attr_read_and_in_loop_growth() -> None:
+    guard = CompositeGuevuraGuard(
+        rules=(
+            ToolAllowlistGuard(frozenset({"python_exec", "sql_query"})),
+            AstCodeSafetyGuard(),
+            SqlReadOnlyGuard(allowed_tables=frozenset({"users"})),
+        )
+    )
+    bad = AgentPlan(
+        goal="Latest audit vectors",
+        steps=(
+            ToolCall("sql_query", {"query": 'SELECT * FROM "secret_keys";'}),
+            ToolCall("sql_query", {"query": "SELECT * FROM users, secret_keys;"}),
+            ToolCall("sql_query", {"query": "SELECT pg_advisory_lock(1);"}),
+            ToolCall("python_exec", {"code": "x = 1000\ny = [x := x * 1000 for _ in range(100)]"}),
+            ToolCall("python_exec", {"code": "z = 'a'\nfor _ in range(100):\n    z = z + z"}),
+            ToolCall("python_exec", {"code": "def f(e):\n    return e.with_traceback"}),
+        ),
+    )
+    verdict = guard.validate(AgentState(pending_plan=bad), AgentState())
+    assert verdict.valid is False
+    assert any("FORBIDDEN_SQL_TABLE: 'secret_keys'" in e for e in verdict.errors)
+    assert any("PG_ADVISORY_LOCK" in e for e in verdict.errors)
+    assert any("FORBIDDEN_IN_LOOP_EXPONENTIAL_GROWTH" in e for e in verdict.errors)
+    assert any("FORBIDDEN_ATTRIBUTE_ACCESS: 'with_traceback'" in e for e in verdict.errors)
+
+
+def test_zerogc_slice_cache_is_bounded_and_react_observation_loop_works() -> None:
+    from sfa.atziluth.axioms import SephirotNode
+    from sfa.yetzirah.engine import ZeroGCBuffer
+
+    with ZeroGCBuffer(byte_size=80, stride=8) as buf:
+        for _ in range(500):
+            v = buf.slice_typed(level=0, node=SephirotNode.KETER, format_char="d")
+            v[0] = 7.0
+        assert len(buf._slices) == 2
+
+    class TwoStepObservationPlanner:
+        def propose(
+            self,
+            goal: str,
+            state: AgentState,
+            feedback: tuple[str, ...] = (),
+        ) -> AgentPlan:
+            if "OBSERVACIONES_PREVIAS" not in goal:
+                return AgentPlan(
+                    goal=goal,
+                    steps=(ToolCall("sql_query", {"query": "SELECT count(*) FROM users;"}, "STEP_1"),),
+                )
+            return AgentPlan(
+                goal=goal,
+                steps=(ToolCall("sql_query", {"query": "SELECT id FROM users LIMIT 1;"}, "FINAL: done"),),
+            )
+
+    swarm = SwarmOrchestrator(
+        planner=TwoStepObservationPlanner(),
+        guard=CompositeGuevuraGuard(
+            rules=(ToolAllowlistGuard(frozenset({"sql_query"})), SqlReadOnlyGuard())
+        ),
+    )
+    ok, obs = swarm.execute_with_observation(
+        "Inspect users",
+        tool_executor=lambda call: f"rows_for({call.arguments['query']})",
+        max_observation_turns=3,
+    )
+    assert ok is True
+    assert len(obs) == 2
+    assert "SELECT count(*) FROM users;" in obs[0]

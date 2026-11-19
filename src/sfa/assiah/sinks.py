@@ -38,7 +38,7 @@ def _fsync_directory(directory: Path) -> None:
 
 
 class WriteAheadLogSink:
-    """Write-Ahead Log atomico O(1) con LSN, CRC32, lock multi-proceso y compactacion."""
+    """Write-Ahead Log atomico O(1) con LSN, CRC32, streaming recovery y compactacion."""
 
     def __init__(self, log_path: Path) -> None:
         self._path = log_path
@@ -82,33 +82,34 @@ class WriteAheadLogSink:
                         fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
 
     def _scan_valid_prefix(self) -> tuple[list[list[str]], int]:
+        """Escanea tramas linea a linea en streaming sin cargar archivos multi-GB en RAM."""
         if not self._path.exists():
             return [], 0
         batches: list[list[str]] = []
         valid_offset = 0
-        raw_bytes = self._path.read_bytes()
-        for raw_line in raw_bytes.splitlines(keepends=True):
-            if not raw_line.endswith(b"\n"):
-                break
-            line = raw_line[:-1].decode("utf-8", errors="replace")
-            parts = line.split("|", 2)
-            if len(parts) != 3:
-                break
-            lsn_str, crc_hex, payload = parts
-            if not lsn_str.isdigit() or len(crc_hex) != 8:
-                break
-            expected_crc = int(crc_hex, 16)
-            actual_crc = zlib.crc32(payload.encode("utf-8")) & 0xFFFFFFFF
-            if expected_crc != actual_crc:
-                break
-            try:
-                decoded = json.loads(payload)
-            except json.JSONDecodeError:
-                break
-            if not isinstance(decoded, list) or not all(isinstance(x, str) for x in decoded):
-                break
-            batches.append(decoded)
-            valid_offset += len(raw_line)
+        with self._path.open("rb") as fh:
+            for raw_line in fh:
+                if not raw_line.endswith(b"\n"):
+                    break
+                line = raw_line[:-1].decode("utf-8", errors="replace")
+                parts = line.split("|", 2)
+                if len(parts) != 3:
+                    break
+                lsn_str, crc_hex, payload = parts
+                if not lsn_str.isdigit() or len(crc_hex) != 8:
+                    break
+                expected_crc = int(crc_hex, 16)
+                actual_crc = zlib.crc32(payload.encode("utf-8")) & 0xFFFFFFFF
+                if expected_crc != actual_crc:
+                    break
+                try:
+                    decoded = json.loads(payload)
+                except json.JSONDecodeError:
+                    break
+                if not isinstance(decoded, list) or not all(isinstance(x, str) for x in decoded):
+                    break
+                batches.append(decoded)
+                valid_offset += len(raw_line)
         return batches, valid_offset
 
     def materialize_batch(self, records: Sequence[str]) -> int:

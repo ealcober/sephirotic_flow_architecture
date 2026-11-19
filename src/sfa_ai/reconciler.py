@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import threading
 from dataclasses import replace
+from typing import Callable
 from sfa.assiah.sinks import MaljutSink
 from sfa.yetzirah.engine import SephiroticEngine, get_daat_context
 from sfa_ai.guardrails import CompositeGuevuraGuard
-from sfa_ai.models import AgentPlan, AgentState, LLMPlanner
+from sfa_ai.models import AgentPlan, AgentState, LLMPlanner, ToolCall
 
 MAX_APPROVED_HISTORY = 256
 MAX_ENTROPY_TRACES = 64
+
+ToolExecutor = Callable[[ToolCall], str]
 
 
 class AgentShinReconciler:
@@ -82,7 +85,7 @@ def _merge_concurrent_agent_state(
 
 
 class SwarmOrchestrator:
-    """Orquestador Sefirotico thread-safe para Enjambres Multi-Agente con Tool Calling seguro."""
+    """Orquestador Sefirotico thread-safe para Enjambres Multi-Agente con Tool Calling y ReAct acotado."""
     def __init__(
         self,
         planner: LLMPlanner,
@@ -124,21 +127,67 @@ class SwarmOrchestrator:
             entropy_traces=state.entropy_traces,
         )
 
+    @staticmethod
+    def _retract_failed_plan(failed_plan: AgentPlan) -> Callable[[AgentState], AgentState]:
+        def _strip(st: AgentState) -> AgentState:
+            filtered = tuple(p for p in st.approved_plans if p != failed_plan)
+            new_pending = None if st.pending_plan == failed_plan else st.pending_plan
+            return replace(st, pending_plan=new_pending, approved_plans=filtered)
+
+        return _strip
+
     def execute_goal(self, goal: str, daat_context: dict[str, object] | None = None) -> bool:
         outcome = self._engine.dispatch_outcome(goal, daat_context=daat_context)
         if not outcome.accepted or outcome.state.pending_plan is None:
             return False
 
+        approved_plan = outcome.state.pending_plan
         if self._maljut is not None:
-            with self._maljut_lock:
-                try:
-                    self._maljut.materialize(outcome.state.pending_plan)
-                except BaseException:
-                    self._engine.abort_unmaterialized_commit(outcome.state)
+            try:
+                self._maljut.materialize(approved_plan)
+            except BaseException:
+                with self._maljut_lock:
+                    self._engine.abort_unmaterialized_commit(
+                        outcome.state,
+                        reconcile_concurrent=self._retract_failed_plan(approved_plan),
+                    )
                     if self._compensate is not None:
-                        self._compensate.materialize(outcome.state.pending_plan)
-                    raise
+                        self._compensate.materialize(approved_plan)
+                raise
         return True
+
+    def execute_with_observation(
+        self,
+        goal: str,
+        tool_executor: ToolExecutor,
+        max_observation_turns: int = 3,
+        daat_context: dict[str, object] | None = None,
+    ) -> tuple[bool, tuple[str, ...]]:
+        """Bucle ReAct acotado: cada paso aprobado en Guevura se ejecuta y su salida retroalimenta Jesed."""
+        observations: list[str] = []
+        for turn in range(1, max_observation_turns + 1):
+            turn_goal = (
+                goal
+                if not observations
+                else f"{goal}\nOBSERVACIONES_PREVIAS:\n" + "\n".join(observations)
+            )
+            outcome = self._engine.dispatch_outcome(turn_goal, daat_context=daat_context)
+            if not outcome.accepted or outcome.state.pending_plan is None:
+                return False, tuple(observations)
+
+            plan = outcome.state.pending_plan
+            if self._maljut is not None:
+                with self._maljut_lock:
+                    self._maljut.materialize(plan)
+
+            for step in plan.steps:
+                obs = tool_executor(step)
+                observations.append(f"[Turn {turn} | {step.tool_name}] {obs}")
+
+            if len(plan.steps) == 1 and plan.steps[0].reasoning.startswith("FINAL"):
+                return True, tuple(observations)
+
+        return True, tuple(observations)
 
     def rollback(self) -> bool:
         with self._maljut_lock:

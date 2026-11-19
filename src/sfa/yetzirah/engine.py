@@ -43,7 +43,7 @@ def _cleanup_shm(shm: SharedMemory, unlink: bool) -> None:
 
 
 class ZeroGCBuffer:
-    """Buffer contiguo 2D [niveles][10 nodos] sobre SharedMemory (soporta IPC create=True/False)."""
+    """Buffer contiguo 2D [niveles][10 nodos] sobre SharedMemory con cache acotada de vistas."""
 
     NODES_PER_TREE: int = NODES_PER_TREE
 
@@ -71,6 +71,10 @@ class ZeroGCBuffer:
             raise ValueError("El segmento existente es menor que byte_size.")
         self.view: memoryview[int] = self._shm.buf
         self._fixed_stride: int | None = stride
+        self._raw_cache: dict[tuple[int, int, int], memoryview[int]] = {}
+        self._typed_cache: dict[
+            tuple[int, int, int, str], memoryview[int] | memoryview[float]
+        ] = {}
         self._slices: list[memoryview[int] | memoryview[float]] = []
         self._closed = False
         self._finalizer = weakref.finalize(
@@ -107,10 +111,15 @@ class ZeroGCBuffer:
                 f"Stride inconsistente ({effective_stride} != {self._fixed_stride}): "
                 "previene solapamiento silencioso de memoria."
             )
+        cache_key = (level, int(node), effective_stride)
+        cached = self._raw_cache.get(cache_key)
+        if cached is not None:
+            return cached
         offset = (level * self.NODES_PER_TREE + int(node)) * effective_stride
         if offset + effective_stride > self._shm.size:
             raise ValueError("La vista solicitada excede el tamano del buffer.")
         subview = self.view[offset : offset + effective_stride]
+        self._raw_cache[cache_key] = subview
         self._slices.append(subview)
         return subview
 
@@ -141,14 +150,23 @@ class ZeroGCBuffer:
         ] = "d",
         stride: int | None = None,
     ) -> memoryview[float] | memoryview[int]:
-        """Devuelve una vista tipada (ej. 'd' para float64) rastreada para cierre seguro."""
+        """Devuelve una vista tipada (ej. 'd' para float64) cacheada y rastreada para cierre seguro."""
         raw_view = self.slice_fractal(level=level, node=node, stride=stride)
+        effective_stride = self._fixed_stride if self._fixed_stride is not None else 0
+        typed_key = (level, int(node), effective_stride, format_char)
+        cached_typed = self._typed_cache.get(typed_key)
+        if cached_typed is not None:
+            return cached_typed
         try:
             typed_view: memoryview[float] | memoryview[int] = raw_view.cast(format_char)
         except BaseException:
-            self._slices.pop()
+            raw_key = (level, int(node), effective_stride)
+            self._raw_cache.pop(raw_key, None)
+            if self._slices and self._slices[-1] is raw_view:
+                self._slices.pop()
             raw_view.release()
             raise
+        self._typed_cache[typed_key] = typed_view
         self._slices.append(typed_view)
         return typed_view
 
@@ -158,6 +176,8 @@ class ZeroGCBuffer:
         for s in reversed(self._slices):
             s.release()
         self._slices.clear()
+        self._raw_cache.clear()
+        self._typed_cache.clear()
         self.view.release()
         self._finalizer.detach()
         _cleanup_shm(self._shm, self._owns_segment)
@@ -356,20 +376,41 @@ class SephiroticEngine(Generic[S, I]):
     def dispatch(self, intent: I, daat_context: dict[str, object] | None = None) -> bool:
         return self.dispatch_outcome(intent, daat_context=daat_context).accepted
 
-    def abort_unmaterialized_commit(self, expected_state: S) -> bool:
-        """Revierte solo si `expected_state` sigue siendo el estado vigente en Tiferet, sin poblar Redo."""
+    def abort_unmaterialized_commit(
+        self,
+        expected_state: S,
+        reconcile_concurrent: Callable[[S], S] | None = None,
+    ) -> bool:
+        """Revierte un commit cuya materializacion externa fallo, incluso si otro hilo avanzo despues."""
         with self._lock:
-            if self._tiferet_state != expected_state or not self._hod_history:
-                return False
-            previous_state = self._decode_snapshot(self._hod_history.pop())
-            self._tiferet_state = previous_state
-            self._version += 1
-            self._last_yesod_projection = (
-                self._yesod(previous_state)
-                if self._yesod is not None
-                else previous_state
-            )
-            return True
+            if self._tiferet_state == expected_state and self._hod_history:
+                previous_state = self._decode_snapshot(self._hod_history.pop())
+                self._tiferet_state = previous_state
+                self._version += 1
+                self._last_yesod_projection = (
+                    self._yesod(previous_state)
+                    if self._yesod is not None
+                    else previous_state
+                )
+                return True
+            if reconcile_concurrent is not None:
+                cleaned = reconcile_concurrent(self._tiferet_state)
+                self._tiferet_state = cleaned
+                self._version += 1
+                if self._hod_history:
+                    cleaned_hist = [
+                        self._encode_snapshot(reconcile_concurrent(self._decode_snapshot(entry)))
+                        for entry in self._hod_history
+                    ]
+                    self._hod_history.clear()
+                    self._hod_history.extend(cleaned_hist)
+                self._last_yesod_projection = (
+                    self._yesod(cleaned)
+                    if self._yesod is not None
+                    else cleaned
+                )
+                return True
+            return False
 
     def undo(self) -> bool:
         with self._lock:
