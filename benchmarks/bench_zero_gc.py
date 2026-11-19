@@ -29,11 +29,12 @@ class BenchmarkReport:
     heap_avg_us: float
     zgc_p99_us: float
     heap_p99_us: float
+    zgc_hot_heap_net_bytes: int
     zgc_hot_heap_peak_bytes: int
     heap_hot_heap_peak_bytes: int
 
 
-def _measure_zgc(levels: int, iterations: int) -> tuple[float, float, float, int]:
+def _measure_zgc(levels: int, iterations: int) -> tuple[float, float, float, int, int]:
     total_slots = levels * NODES_PER_TREE
     buf = ZeroGCBuffer(byte_size=total_slots * STRIDE_BYTES, stride=STRIDE_BYTES)
     slices: list[memoryview[float]] = []
@@ -56,7 +57,7 @@ def _measure_zgc(levels: int, iterations: int) -> tuple[float, float, float, int
         for _ in range(iterations):
             for sv in slices:
                 sv[0] += sv[1]
-        _, peak_bytes = tracemalloc.get_traced_memory()
+        net_bytes, peak_bytes = tracemalloc.get_traced_memory()
         tracemalloc.stop()
 
         # 2. Medicion de latencia por tick
@@ -73,7 +74,7 @@ def _measure_zgc(levels: int, iterations: int) -> tuple[float, float, float, int
         ticks_per_sec = iterations / elapsed
         avg_us = (elapsed / iterations) * 1e6
         p99_us = latencies_ns[int(iterations * 0.99)] / 1000.0
-        return ticks_per_sec, avg_us, p99_us, peak_bytes
+        return ticks_per_sec, avg_us, p99_us, net_bytes, peak_bytes
     finally:
         slices.clear()
         buf.close()
@@ -123,7 +124,7 @@ def _measure_heap(levels: int, iterations: int) -> tuple[float, float, float, in
 
 
 def run_benchmark(levels: int = 3, iterations: int = 5000) -> BenchmarkReport:
-    zgc_tps, zgc_avg, zgc_p99, zgc_mem = _measure_zgc(levels, iterations)
+    zgc_tps, zgc_avg, zgc_p99, zgc_net, zgc_peak = _measure_zgc(levels, iterations)
     heap_tps, heap_avg, heap_p99, heap_mem = _measure_heap(levels, iterations)
     return BenchmarkReport(
         levels=levels,
@@ -136,7 +137,8 @@ def run_benchmark(levels: int = 3, iterations: int = 5000) -> BenchmarkReport:
         heap_avg_us=heap_avg,
         zgc_p99_us=zgc_p99,
         heap_p99_us=heap_p99,
-        zgc_hot_heap_peak_bytes=zgc_mem,
+        zgc_hot_heap_net_bytes=zgc_net,
+        zgc_hot_heap_peak_bytes=zgc_peak,
         heap_hot_heap_peak_bytes=heap_mem,
     )
 
@@ -154,7 +156,7 @@ def main() -> None:
     print(f"Zero-GC Latencia  : avg={report.zgc_avg_us:.2f} us | p99={report.zgc_p99_us:.2f} us")
     print(f"Heap Latencia     : avg={report.heap_avg_us:.2f} us | p99={report.heap_p99_us:.2f} us")
     print("-" * 58)
-    print(f"Zero-GC Heap Peak : {report.zgc_hot_heap_peak_bytes} bytes")
+    print(f"Zero-GC Heap Net  : {report.zgc_hot_heap_net_bytes} bytes (iterator frame peak: {report.zgc_hot_heap_peak_bytes} bytes)")
     print(f"Heap Objects Peak : {report.heap_hot_heap_peak_bytes:,} bytes")
 
 

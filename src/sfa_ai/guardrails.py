@@ -206,8 +206,9 @@ class AstCodeSafetyGuard:
     MAX_NUMERIC_STR_LEN = 18
     MAX_DECIMAL_EXPONENT = 12
     MAX_COMBINATORIAL_N = 64
-    MAX_NESTED_RANGE = 250
+    MAX_NESTED_RANGE = 100
     MAX_REPEAT_FACTOR = 1_000
+    MAX_IN_LOOP_REPEAT_FACTOR = 32
     MAX_LOOP_NESTING = 2
 
     def __init__(
@@ -439,7 +440,28 @@ class AstCodeSafetyGuard:
             for node in ast.walk(tree)
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         }
+        loop_depths: dict[ast.AST, int] = {}
+
+        def index_depths(cur: ast.AST, depth: int) -> None:
+            loop_depths[cur] = depth
+            next_d = depth
+            if isinstance(cur, (ast.For, ast.While)):
+                next_d = depth + 1
+            elif isinstance(
+                cur, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+            ):
+                next_d = depth + len(cur.generators)
+            for ch in ast.iter_child_nodes(cur):
+                index_depths(ch, next_d)
+
+        index_depths(tree, 0)
         violations: list[str] = self._check_loop_and_recursion(tree, step_idx)
+
+        for fn_name in defined_funcs:
+            if fn_name.startswith("__"):
+                violations.append(
+                    f"STEP[{step_idx}] FORBIDDEN_DUNDER_FUNC_DEF: '{fn_name}'"
+                )
 
         for node in ast.walk(tree):
             if isinstance(node, ast.While):
@@ -522,10 +544,15 @@ class AstCodeSafetyGuard:
                         )
                         continue
                     other = node.right if left_is_seq else node.left
+                    repeat_cap = (
+                        self.MAX_IN_LOOP_REPEAT_FACTOR
+                        if loop_depths.get(node, 0) > 0
+                        else self.MAX_REPEAT_FACTOR
+                    )
                     if not (
                         isinstance(other, ast.Constant)
                         and isinstance(other.value, int)
-                        and abs(other.value) <= self.MAX_REPEAT_FACTOR
+                        and abs(other.value) <= repeat_cap
                     ):
                         violations.append(
                             f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_ALLOCATION"
@@ -668,12 +695,24 @@ class SqlReadOnlyGuard:
     ALLOWED_PREFIX = re.compile(r"^\s*(SELECT|WITH)\b", re.IGNORECASE)
     DOLLAR_QUOTE_PATTERN = re.compile(r"\$\$|\$[A-Za-z_][A-Za-z0-9_]*\$")
     FORBIDDEN_KEYWORDS = re.compile(
-        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|CALL|DO|SET|SET_CONFIG|LOAD|HANDLER|LOCK|UNLOCK|VACUUM|REINDEX|CLUSTER|REFRESH|ATTACH|DETACH|PRAGMA|COPY|INTO|EXPLAIN|ANALYZE|RECURSIVE|PG_SHADOW|PG_AUTHID|PG_ROLES|PG_USER|PG_HBA_FILE_RULES|PG_FILE_SETTINGS|PG_SETTINGS|SQLITE_MASTER|SQLITE_SCHEMA|SQLITE_TEMP_MASTER|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_\w+|PG_STAT_\w+|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_RELOAD_CONF|PG_ROTATE_LOGFILE|PG_CREATE_RESTORE_POINT|PG_SWITCH_WAL|PG_START_BACKUP|PG_STOP_BACKUP|PG_SLEEP|SLEEP|BENCHMARK|RANDOMBLOB|ZEROBLOB|GENERATE_SERIES|DBMS_LOCK|LOAD_EXTENSION|DBLINK|DBLINK_EXEC|LO_IMPORT|LO_EXPORT|LO_UNLINK|LO_GET|LO_PUT|LO_FROM_BYTEA|LOAD_FILE|QUERY_TO_XML|XMLTABLE|FOR\s+UPDATE|FOR\s+SHARE)\b",
+        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|CALL|DO|SET|SET_CONFIG|LOAD|HANDLER|LOCK|UNLOCK|VACUUM|REINDEX|CLUSTER|REFRESH|ATTACH|DETACH|PRAGMA|COPY|INTO|EXPLAIN|ANALYZE|RECURSIVE|UNION|INTERSECT|EXCEPT|PG_SHADOW|PG_AUTHID|PG_ROLES|PG_USER|PG_HBA_FILE_RULES|PG_FILE_SETTINGS|PG_SETTINGS|SQLITE_MASTER|SQLITE_SCHEMA|SQLITE_TEMP_MASTER|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_\w+|PG_STAT_\w+|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_RELOAD_CONF|PG_ROTATE_LOGFILE|PG_CREATE_RESTORE_POINT|PG_SWITCH_WAL|PG_START_BACKUP|PG_STOP_BACKUP|PG_SLEEP|SLEEP|BENCHMARK|RANDOMBLOB|ZEROBLOB|GENERATE_SERIES|REPEAT|LPAD|RPAD|DBMS_LOCK|LOAD_EXTENSION|DBLINK|DBLINK_EXEC|LO_IMPORT|LO_EXPORT|LO_UNLINK|LO_GET|LO_PUT|LO_FROM_BYTEA|LOAD_FILE|QUERY_TO_XML|XMLTABLE|FOR\s+UPDATE|FOR\s+SHARE)\b",
         re.IGNORECASE,
     )
+    TABLE_REF_PATTERN = re.compile(
+        r"\b(?:FROM|JOIN)\s+([A-Za-z_][A-Za-z0-9_.]*)", re.IGNORECASE
+    )
 
-    def __init__(self, sql_tool_name: str = "sql_query") -> None:
+    def __init__(
+        self,
+        sql_tool_name: str = "sql_query",
+        allowed_tables: frozenset[str] | None = None,
+    ) -> None:
         self._tool = sql_tool_name
+        self._allowed_tables = (
+            frozenset(t.lower() for t in allowed_tables)
+            if allowed_tables is not None
+            else None
+        )
 
     @classmethod
     def _scrub_sql(cls, raw_query: str) -> tuple[str | None, str | None]:
@@ -784,6 +823,15 @@ class SqlReadOnlyGuard:
                 errors.append(
                     f"STEP[{idx}] FORBIDDEN_SQL_OP: '{first_token}'"
                 )
+                continue
+
+            if self._allowed_tables is not None:
+                for tbl in self.TABLE_REF_PATTERN.findall(without_trailing):
+                    base_tbl = tbl.split(".")[-1].lower()
+                    if base_tbl not in self._allowed_tables:
+                        errors.append(
+                            f"STEP[{idx}] FORBIDDEN_SQL_TABLE: '{tbl}'"
+                        )
         return errors
 
 

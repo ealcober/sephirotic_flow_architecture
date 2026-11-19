@@ -94,7 +94,7 @@ class SwarmOrchestrator:
         self._planner = planner
         self._maljut = maljut_sink
         self._compensate = compensate_sink
-        self._maljut_lock = threading.Lock()
+        self._maljut_lock = threading.RLock()
         self._engine = SephiroticEngine[AgentState, str](
             initial_state=AgentState(),
             jesed_mutate=self._jesed_propose,
@@ -125,17 +125,21 @@ class SwarmOrchestrator:
         )
 
     def execute_goal(self, goal: str, daat_context: dict[str, object] | None = None) -> bool:
-        with self._maljut_lock:
-            outcome = self._engine.dispatch_outcome(goal, daat_context=daat_context)
-            if not outcome.accepted or outcome.state.pending_plan is None:
-                return False
-            if self._maljut is not None:
+        outcome = self._engine.dispatch_outcome(goal, daat_context=daat_context)
+        if not outcome.accepted or outcome.state.pending_plan is None:
+            return False
+
+        if self._maljut is not None:
+            with self._maljut_lock:
                 try:
                     self._maljut.materialize(outcome.state.pending_plan)
                 except BaseException:
-                    self._engine.undo()
+                    self._engine.abort_unmaterialized_commit(outcome.state)
+                    if self._compensate is not None:
+                        self._compensate.materialize(outcome.state.pending_plan)
                     raise
-            return True
+        return True
 
     def rollback(self) -> bool:
-        return self._engine.undo()
+        with self._maljut_lock:
+            return self._engine.undo()

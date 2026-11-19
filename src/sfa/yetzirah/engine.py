@@ -59,7 +59,9 @@ class ZeroGCBuffer:
         if stride is not None and stride <= 0:
             raise ValueError("stride debe ser mayor que cero.")
         if not create and not name:
-            raise ValueError("Se requiere 'name' para adjuntarse a un segmento existente (create=False).")
+            raise ValueError(
+                "Se requiere 'name' para adjuntarse a un segmento existente (create=False)."
+            )
         self._owns_segment = create
         self._shm = SharedMemory(create=create, size=byte_size, name=name)
         if self._shm.buf is None:
@@ -163,7 +165,7 @@ class ZeroGCBuffer:
 
 
 class SephiroticEngine(Generic[S, I]):
-    """Motor Sefirotico Determinista con OCC versionado, historial ROTA y Undo/Redo atomico."""
+    """Motor Sefirotico Determinista con pipeline completo de 10 nodos (0..9) y OCC versionado."""
 
     def __init__(
         self,
@@ -179,6 +181,12 @@ class SephiroticEngine(Generic[S, I]):
         on_undo: Callable[[S], None] | None = None,
         rota_codec: RotaPath[S, str] | None = None,
         merge_on_conflict: Callable[[S, S, I], S | None] | None = None,
+        keter_dispatch: Callable[[I], I] | None = None,
+        jojma_ingest: Callable[[I], I] | None = None,
+        bina_parse: Callable[[I], I] | None = None,
+        netsaj_schedule: Callable[[S], None] | None = None,
+        yesod_project: Callable[[S], object] | None = None,
+        maljut_sink: Callable[[object], None] | None = None,
     ) -> None:
         if not validate_topology_axioms():
             raise RuntimeError("Axiomas topologicos SFA inconsistentes.")
@@ -192,15 +200,28 @@ class SephiroticEngine(Generic[S, I]):
         self._hod_history: collections.deque[S | str] = collections.deque(maxlen=max_history)
         self._redo_history: collections.deque[S | str] = collections.deque(maxlen=max_history)
         self._lock = threading.RLock()
+        self._keter = keter_dispatch
+        self._jojma = jojma_ingest
+        self._bina = bina_parse
         self._jesed = jesed_mutate
         self._guevura = guevura_validate
         self._shin = shin_reconciler
+        self._netsaj = netsaj_schedule
+        self._yesod = yesod_project
+        self._maljut = maljut_sink
         self._max_steps = max_reconciliation_steps
         self._max_cas_retries = max_cas_retries
         self._on_commit = on_commit
         self._before_commit = before_commit
         self._on_undo = on_undo
         self._merge_on_conflict = merge_on_conflict
+        self._last_yesod_projection: object = (
+            yesod_project(initial_state) if yesod_project is not None else initial_state
+        )
+
+    def active_nodes(self) -> tuple[SephirotNode, ...]:
+        """Devuelve la tupla canonica de las 10 Sefirot (0..9) soportadas por el motor."""
+        return tuple(SephirotNode)
 
     def _encode_snapshot(self, state: S) -> S | str:
         if self._rota_codec is not None:
@@ -220,9 +241,29 @@ class SephiroticEngine(Generic[S, I]):
             return self._tiferet_state
 
     @property
+    def yesod_view(self) -> object:
+        with self._lock:
+            return self._last_yesod_projection
+
+    @property
     def version(self) -> int:
         with self._lock:
             return self._version
+
+    def _normalize_intent(self, raw_intent: I) -> I:
+        signal = self._keter(raw_intent) if self._keter is not None else raw_intent
+        ingested = self._jojma(signal) if self._jojma is not None else signal
+        return self._bina(ingested) if self._bina is not None else ingested
+
+    def _emit_post_commit_projections(self, committed: S) -> None:
+        if self._netsaj is not None:
+            self._netsaj(committed)
+        projected: object = (
+            self._yesod(committed) if self._yesod is not None else committed
+        )
+        self._last_yesod_projection = projected
+        if self._maljut is not None:
+            self._maljut(projected)
 
     def dispatch_outcome(
         self,
@@ -231,12 +272,13 @@ class SephiroticEngine(Generic[S, I]):
     ) -> DispatchOutcome[S]:
         token = DAAT_ABYSS_BUS.set(daat_context if daat_context is not None else {})
         try:
+            normalized_intent = self._normalize_intent(intent)
             for _cas_attempt in range(self._max_cas_retries):
                 with self._lock:
                     base_state = self._tiferet_state
                     expected_version = self._version
 
-                candidate = self._jesed(base_state, intent)
+                candidate = self._jesed(base_state, normalized_intent)
                 accepted_candidate: S | None = None
 
                 for attempt in range(1, self._max_steps + 1):
@@ -266,7 +308,7 @@ class SephiroticEngine(Generic[S, I]):
                         if self._merge_on_conflict is None:
                             continue
                         merged = self._merge_on_conflict(
-                            accepted_candidate, self._tiferet_state, intent
+                            accepted_candidate, self._tiferet_state, normalized_intent
                         )
                         if merged is None:
                             continue
@@ -277,7 +319,7 @@ class SephiroticEngine(Generic[S, I]):
                     committed = (
                         self._on_commit(candidate_to_commit)
                         if self._on_commit is not None
-                        else accepted_candidate
+                        else candidate_to_commit
                     )
                     if self._before_commit is not None:
                         self._before_commit(committed)
@@ -285,6 +327,7 @@ class SephiroticEngine(Generic[S, I]):
                     self._redo_history.clear()
                     self._tiferet_state = committed
                     self._version += 1
+                    self._emit_post_commit_projections(committed)
                     return DispatchOutcome(
                         accepted=True,
                         status="committed",
@@ -313,6 +356,21 @@ class SephiroticEngine(Generic[S, I]):
     def dispatch(self, intent: I, daat_context: dict[str, object] | None = None) -> bool:
         return self.dispatch_outcome(intent, daat_context=daat_context).accepted
 
+    def abort_unmaterialized_commit(self, expected_state: S) -> bool:
+        """Revierte solo si `expected_state` sigue siendo el estado vigente en Tiferet, sin poblar Redo."""
+        with self._lock:
+            if self._tiferet_state != expected_state or not self._hod_history:
+                return False
+            previous_state = self._decode_snapshot(self._hod_history.pop())
+            self._tiferet_state = previous_state
+            self._version += 1
+            self._last_yesod_projection = (
+                self._yesod(previous_state)
+                if self._yesod is not None
+                else previous_state
+            )
+            return True
+
     def undo(self) -> bool:
         with self._lock:
             if not self._hod_history:
@@ -324,6 +382,11 @@ class SephiroticEngine(Generic[S, I]):
             self._redo_history.append(self._encode_snapshot(self._tiferet_state))
             self._tiferet_state = previous_state
             self._version += 1
+            self._last_yesod_projection = (
+                self._yesod(previous_state)
+                if self._yesod is not None
+                else previous_state
+            )
             return True
 
     def redo(self) -> bool:
@@ -337,6 +400,7 @@ class SephiroticEngine(Generic[S, I]):
             self._hod_history.append(self._encode_snapshot(self._tiferet_state))
             self._tiferet_state = next_state
             self._version += 1
+            self._emit_post_commit_projections(next_state)
             return True
 
 

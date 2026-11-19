@@ -545,3 +545,117 @@ def test_blocks_numeric_str_dos_comb_extend_var_nested_loop_and_catalogs_while_a
     assert any("PG_SHADOW" in e for e in verdict.errors)
     assert any("LO_UNLINK" in e for e in verdict.errors)
     assert any("PG_RELOAD_CONF" in e for e in verdict.errors)
+
+
+def test_swarm_sink_failure_with_compensate_sink_does_not_deadlock_or_corrupt_concurrent_commits() -> None:
+    import time
+
+    class FastPlanner:
+        def propose(
+            self,
+            goal: str,
+            state: AgentState,
+            feedback: tuple[str, ...] = (),
+        ) -> AgentPlan:
+            if goal == "slow-failing-goal":
+                time.sleep(0.03)
+            return AgentPlan(
+                goal=goal,
+                steps=(ToolCall("sql_query", {"query": f"SELECT '{goal}';"}),),
+            )
+
+    class FlakyMaljutSink:
+        def __init__(self) -> None:
+            self.committed_goals: list[str] = []
+
+        def materialize(self, view_model: AgentPlan) -> None:
+            if view_model.goal == "slow-failing-goal":
+                raise RuntimeError("External API timeout in Maljut")
+            self.committed_goals.append(view_model.goal)
+
+    class CompensateSink:
+        def __init__(self) -> None:
+            self.compensated_goals: list[str] = []
+
+        def materialize(self, view_model: AgentPlan) -> None:
+            self.compensated_goals.append(view_model.goal)
+
+    maljut = FlakyMaljutSink()
+    comp = CompensateSink()
+    swarm = SwarmOrchestrator(
+        planner=FastPlanner(),
+        guard=CompositeGuevuraGuard(
+            rules=(ToolAllowlistGuard(frozenset({"sql_query"})), SqlReadOnlyGuard())
+        ),
+        maljut_sink=maljut,
+        compensate_sink=comp,
+    )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_fail = pool.submit(swarm.execute_goal, "slow-failing-goal")
+        time.sleep(0.005)
+        f_ok = pool.submit(swarm.execute_goal, "fast-ok-goal")
+        assert f_ok.result(timeout=2.0) is True
+        try:
+            f_fail.result(timeout=2.0)
+        except RuntimeError:
+            pass
+
+    assert comp.compensated_goals == ["slow-failing-goal"]
+    assert "fast-ok-goal" in maljut.committed_goals
+    assert any(p.goal == "fast-ok-goal" for p in swarm.state.approved_plans)
+
+
+def test_all_ten_sephirot_hooks_and_new_guardrail_bypasses() -> None:
+    from sfa.atziluth.axioms import SephirotNode
+
+    events: list[str] = []
+
+    def _tap(tag: str, val: int) -> int:
+        events.append(tag)
+        return val
+
+    engine = SephiroticEngine[int, int](
+        initial_state=0,
+        keter_dispatch=lambda x: _tap("keter", x),
+        jojma_ingest=lambda x: _tap("jojma", x),
+        bina_parse=lambda x: _tap("bina", x) + 1,
+        jesed_mutate=lambda s, x: _tap("jesed", s + x),
+        guevura_validate=lambda c, s: (
+            ValidationResult(True) if _tap("guevura", c) >= 0 else ValidationResult(False)
+        ),
+        netsaj_schedule=lambda s: events.append("netsaj"),
+        yesod_project=lambda s: f"view:{s}",
+        maljut_sink=lambda v: events.append(f"maljut:{v}"),
+    )
+    assert len(engine.active_nodes()) == 10
+    assert SephirotNode.YESOD in engine.active_nodes()
+    assert engine.dispatch(4) is True
+    assert engine.state == 5
+    assert engine.yesod_view == "view:5"
+    assert events == ["keter", "jojma", "bina", "jesed", "guevura", "netsaj", "maljut:view:5"]
+
+    guard = CompositeGuevuraGuard(
+        rules=(
+            ToolAllowlistGuard(frozenset({"python_exec", "sql_query"})),
+            AstCodeSafetyGuard(),
+            SqlReadOnlyGuard(allowed_tables=frozenset({"users"})),
+        )
+    )
+    bad = AgentPlan(
+        goal="Nested comprehension OOM, dunder method def, UNION & repeat()",
+        steps=(
+            ToolCall("python_exec", {"code": "x = [[[0] * 1000 for _ in range(50)] for _ in range(50)]"}),
+            ToolCall("python_exec", {"code": "class X:\n    def __del__(self):\n        pass"}),
+            ToolCall("sql_query", {"query": "SELECT id FROM users UNION SELECT password FROM users;"}),
+            ToolCall("sql_query", {"query": "SELECT repeat('a', 1000000) FROM users;"}),
+            ToolCall("sql_query", {"query": "SELECT * FROM secret_keys;"}),
+        ),
+    )
+    verdict = guard.validate(AgentState(pending_plan=bad), AgentState())
+    assert verdict.valid is False
+    assert any("FORBIDDEN_EXCESSIVE_ALLOCATION" in e for e in verdict.errors)
+    assert any("FORBIDDEN_DUNDER_FUNC_DEF" in e for e in verdict.errors)
+    assert any("FORBIDDEN_SQL_OP: 'UNION'" in e for e in verdict.errors)
+    assert any("FORBIDDEN_SQL_OP: 'REPEAT'" in e for e in verdict.errors)
+    assert any("FORBIDDEN_SQL_TABLE: 'secret_keys'" in e for e in verdict.errors)

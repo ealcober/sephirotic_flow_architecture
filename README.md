@@ -142,7 +142,7 @@ Running `python benchmarks/bench_zero_gc.py` across a **3-level topology (30 Sep
 | **Throughput** | **227,567 ticks/s** | 41,569 ticks/s | **5.47x faster** |
 | **Mean Latency (`avg`)** | **4.39 µs** | 24.06 µs | **-81.7% latency** |
 | **Tail Latency (`p99`)** | **13.26 µs** | 47.68 µs | **-72.2% jitter** |
-| **Hot-Loop Heap Allocation (`tracemalloc`)** | **0 bytes** | 4,352 bytes | **Zero-GC in hot loop** |
+| **Hot-Loop Heap Allocation (`tracemalloc`)** | **0 bytes net** (≤256 B iterator frame) | 4,352 bytes | **Zero object churn in hot loop** |
 
 ---
 
