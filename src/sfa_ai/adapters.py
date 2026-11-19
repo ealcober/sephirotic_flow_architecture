@@ -44,6 +44,7 @@ class LLMConfig:
     api_key_env: str = "OPENAI_API_KEY"
     api_key: str | None = None
     timeout_seconds: float = 30.0
+    use_structured_outputs: bool = True
     system_prompt: str = (
         "Eres el nodo Jesed de una Sephirotic Flow Architecture (SFA). "
         "Responde UNICAMENTE con un objeto JSON valido con la forma: "
@@ -125,6 +126,34 @@ class OpenAICompatiblePlanner:
                 "instructions": self._config.system_prompt,
                 "input": user_prompt,
             }
+            if self._config.use_structured_outputs:
+                payload["text"] = {
+                    "format": {
+                        "type": "json_schema",
+                        "name": "sfa_agent_plan",
+                        "strict": True,
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["steps"],
+                            "properties": {
+                                "steps": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": False,
+                                        "required": ["tool_name", "arguments", "reasoning"],
+                                        "properties": {
+                                            "tool_name": {"type": "string"},
+                                            "arguments": {"type": "object", "additionalProperties": True},
+                                            "reasoning": {"type": "string"},
+                                        },
+                                    },
+                                }
+                            },
+                        },
+                    }
+                }
             return url, payload
 
         url = f"{base}/chat/completions"
