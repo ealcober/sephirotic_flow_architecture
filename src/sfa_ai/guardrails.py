@@ -201,8 +201,9 @@ class AstCodeSafetyGuard:
 
     MAX_EXPONENT = 32
     MAX_SHIFT = 32
-    MAX_INT_VALUE = 100_000
-    MAX_REPEAT_FACTOR = 10_000
+    MAX_INT_VALUE = 10_000
+    MAX_NESTED_RANGE = 250
+    MAX_REPEAT_FACTOR = 1_000
     MAX_LOOP_NESTING = 2
 
     def __init__(
@@ -244,15 +245,90 @@ class AstCodeSafetyGuard:
             return node.attr in self._module_attrs[mod_name]
         return False
 
+    @classmethod
+    def _is_sequence_expr(cls, node: ast.AST, seq_vars: set[str]) -> bool:
+        if isinstance(node, (ast.List, ast.Tuple, ast.ListComp)):
+            return True
+        if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
+            return True
+        if isinstance(node, ast.Name) and node.id in seq_vars:
+            return True
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in {"list", "tuple", "str", "range"}
+        ):
+            return True
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Mult, ast.Add)):
+            return cls._is_sequence_expr(node.left, seq_vars) or cls._is_sequence_expr(
+                node.right, seq_vars
+            )
+        return False
+
+    def _collect_sequence_vars(self, tree: ast.AST) -> set[str]:
+        seq_vars: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                if self._is_sequence_expr(node.value, seq_vars):
+                    for target in node.targets:
+                        if isinstance(target, ast.Name):
+                            seq_vars.add(target.id)
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                if (
+                    isinstance(node.target, ast.Name)
+                    and self._is_sequence_expr(node.value, seq_vars)
+                ):
+                    seq_vars.add(node.target.id)
+            elif isinstance(node, ast.NamedExpr):
+                if self._is_sequence_expr(node.value, seq_vars):
+                    seq_vars.add(node.target.id)
+        return seq_vars
+
     def _check_loop_and_recursion(self, tree: ast.AST, step_idx: int) -> list[str]:
         violations: list[str] = []
         call_graph: dict[str, set[str]] = {}
+        lambda_counter = 0
+
+        def check_iter_bounds(iter_node: ast.AST, depth: int) -> None:
+            if (
+                depth >= 2
+                and isinstance(iter_node, ast.Call)
+                and isinstance(iter_node.func, ast.Name)
+                and iter_node.func.id == "range"
+            ):
+                for arg in iter_node.args:
+                    if isinstance(arg, ast.Constant) and isinstance(arg.value, int):
+                        if abs(arg.value) > self.MAX_NESTED_RANGE:
+                            violations.append(
+                                f"STEP[{step_idx}] FORBIDDEN_NESTED_RANGE_LIMIT: {arg.value}"
+                            )
+                    else:
+                        violations.append(
+                            f"STEP[{step_idx}] FORBIDDEN_DYNAMIC_NESTED_RANGE"
+                        )
 
         def visit(node: ast.AST, loop_depth: int, current_fn: str | None) -> None:
+            nonlocal lambda_counter
+
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 call_graph.setdefault(node.name, set())
                 for child in ast.iter_child_nodes(node):
                     visit(child, loop_depth, node.name)
+                return
+
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Lambda):
+                bound_names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+                fn_label = bound_names[0] if bound_names else f"<lambda_{lambda_counter}>"
+                lambda_counter += 1
+                call_graph.setdefault(fn_label, set())
+                visit(node.value.body, loop_depth, fn_label)
+                return
+
+            if isinstance(node, ast.Lambda):
+                lambda_counter += 1
+                fn_label = f"<lambda_{lambda_counter}>"
+                call_graph.setdefault(fn_label, set())
+                visit(node.body, loop_depth, fn_label)
                 return
 
             if isinstance(node, ast.For):
@@ -261,6 +337,7 @@ class AstCodeSafetyGuard:
                     violations.append(
                         f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_LOOP_NESTING: depth={next_depth}"
                     )
+                check_iter_bounds(node.iter, next_depth)
                 for child in ast.iter_child_nodes(node):
                     visit(child, next_depth, current_fn)
                 return
@@ -273,6 +350,8 @@ class AstCodeSafetyGuard:
                     violations.append(
                         f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_LOOP_NESTING: depth={next_depth}"
                     )
+                for idx_gen, gen in enumerate(node.generators, start=1):
+                    check_iter_bounds(gen.iter, loop_depth + idx_gen)
                 for child in ast.iter_child_nodes(node):
                     visit(child, next_depth, current_fn)
                 return
@@ -321,6 +400,7 @@ class AstCodeSafetyGuard:
 
         imported_modules: dict[str, str] = {}
         imported_symbols: set[str] = set()
+        seq_vars = self._collect_sequence_vars(tree)
         defined_funcs: set[str] = {
             node.name
             for node in ast.walk(tree)
@@ -379,21 +459,20 @@ class AstCodeSafetyGuard:
                     )
 
             elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
-                seq_types = (ast.List, ast.Tuple, ast.Constant)
-                is_seq_repeat = (
-                    isinstance(node.left, (ast.List, ast.Tuple))
-                    or isinstance(node.right, (ast.List, ast.Tuple))
-                    or (
-                        isinstance(node.left, ast.Constant)
-                        and isinstance(node.left.value, (str, bytes))
-                    )
-                    or (
-                        isinstance(node.right, ast.Constant)
-                        and isinstance(node.right.value, (str, bytes))
-                    )
-                )
-                if is_seq_repeat:
-                    other = node.right if isinstance(node.left, seq_types) else node.left
+                left_is_seq = self._is_sequence_expr(node.left, seq_vars)
+                right_is_seq = self._is_sequence_expr(node.right, seq_vars)
+                if left_is_seq or right_is_seq:
+                    if isinstance(node.left, ast.Name) and node.left.id in seq_vars:
+                        violations.append(
+                            f"STEP[{step_idx}] FORBIDDEN_CHAINED_SEQUENCE_MULTIPLICATION"
+                        )
+                        continue
+                    if isinstance(node.right, ast.Name) and node.right.id in seq_vars:
+                        violations.append(
+                            f"STEP[{step_idx}] FORBIDDEN_CHAINED_SEQUENCE_MULTIPLICATION"
+                        )
+                        continue
+                    other = node.right if left_is_seq else node.left
                     if not (
                         isinstance(other, ast.Constant)
                         and isinstance(other.value, int)
@@ -496,7 +575,7 @@ class SqlReadOnlyGuard:
     ALLOWED_PREFIX = re.compile(r"^\s*(SELECT|WITH)\b", re.IGNORECASE)
     DOLLAR_QUOTE_PATTERN = re.compile(r"\$\$|\$[A-Za-z_][A-Za-z0-9_]*\$")
     FORBIDDEN_KEYWORDS = re.compile(
-        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|CALL|DO|SET|LOAD|HANDLER|LOCK|UNLOCK|VACUUM|REINDEX|CLUSTER|REFRESH|ATTACH|DETACH|PRAGMA|COPY|INTO|EXPLAIN|ANALYZE|RECURSIVE|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_DIR|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_SLEEP|SLEEP|BENCHMARK|RANDOMBLOB|ZEROBLOB|GENERATE_SERIES|DBMS_LOCK|LOAD_EXTENSION|DBLINK|DBLINK_EXEC|LO_IMPORT|LO_EXPORT|LOAD_FILE|FOR\s+UPDATE|FOR\s+SHARE)\b",
+        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|CALL|DO|SET|SET_CONFIG|LOAD|HANDLER|LOCK|UNLOCK|VACUUM|REINDEX|CLUSTER|REFRESH|ATTACH|DETACH|PRAGMA|COPY|INTO|EXPLAIN|ANALYZE|RECURSIVE|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_\w+|PG_STAT_\w+|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_SLEEP|SLEEP|BENCHMARK|RANDOMBLOB|ZEROBLOB|GENERATE_SERIES|DBMS_LOCK|LOAD_EXTENSION|DBLINK|DBLINK_EXEC|LO_IMPORT|LO_EXPORT|LO_GET|LO_PUT|LO_FROM_BYTEA|LOAD_FILE|QUERY_TO_XML|XMLTABLE|FOR\s+UPDATE|FOR\s+SHARE)\b",
         re.IGNORECASE,
     )
 

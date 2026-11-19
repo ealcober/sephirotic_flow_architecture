@@ -1,12 +1,19 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import tempfile
 import threading
 import zlib
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Generic, Protocol, TypeVar
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
 
 VM = TypeVar("VM", contravariant=True)
 
@@ -16,17 +23,46 @@ class MaljutSink(Protocol, Generic[VM]):
     def materialize(self, view_model: VM) -> None: ...
 
 
+def _fsync_directory(directory: Path) -> None:
+    if os.name != "posix":
+        return
+    try:
+        dir_fd = os.open(directory, os.O_RDONLY)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+    except OSError:
+        pass
+
+
 class WriteAheadLogSink:
-    """Write-Ahead Log atomico con LSN monotono, checksum CRC32 y truncado de cola corrupta."""
+    """Write-Ahead Log atomico con LSN, CRC32, flock multi-proceso y compactacion."""
 
     def __init__(self, log_path: Path) -> None:
         self._path = log_path
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()
-        batches, valid_bytes = self._scan_valid_prefix()
-        if self._path.exists() and valid_bytes < self._path.stat().st_size:
-            os.truncate(self._path, valid_bytes)
-        self._lsn = len(batches)
+        self._lock_path = log_path.with_name(log_path.name + ".lock")
+        self._thread_lock = threading.Lock()
+        with self._exclusive_file_lock():
+            existed = self._path.exists()
+            batches, valid_bytes = self._scan_valid_prefix()
+            if existed and valid_bytes < self._path.stat().st_size:
+                os.truncate(self._path, valid_bytes)
+                _fsync_directory(self._path.parent)
+            self._lsn = len(batches)
+
+    @contextlib.contextmanager
+    def _exclusive_file_lock(self) -> Iterator[None]:
+        with self._thread_lock:
+            with self._lock_path.open("a", encoding="utf-8") as lock_fh:
+                if fcntl is not None:
+                    fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    if fcntl is not None:
+                        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
 
     def _scan_valid_prefix(self) -> tuple[list[list[str]], int]:
         if not self._path.exists():
@@ -62,13 +98,17 @@ class WriteAheadLogSink:
         """Persiste un lote transaccional atomico con checksum CRC32 y fsync."""
         payload = json.dumps(list(records), ensure_ascii=False, separators=(",", ":"))
         crc = zlib.crc32(payload.encode("utf-8")) & 0xFFFFFFFF
-        with self._lock:
-            next_lsn = self._lsn + 1
+        with self._exclusive_file_lock():
+            is_new_file = not self._path.exists()
+            current_batches, _ = self._scan_valid_prefix()
+            next_lsn = len(current_batches) + 1
             frame = f"{next_lsn}|{crc:08x}|{payload}\n"
             with self._path.open("a", encoding="utf-8") as fh:
                 fh.write(frame)
                 fh.flush()
                 os.fsync(fh.fileno())
+            if is_new_file:
+                _fsync_directory(self._path.parent)
             self._lsn = next_lsn
             return next_lsn
 
@@ -76,10 +116,41 @@ class WriteAheadLogSink:
         """Persiste un registro individual como lote atomico de longitud 1."""
         self.materialize_batch((view_model,))
 
+    def compact(self, snapshot_records: Sequence[str]) -> int:
+        """Reescribe el WAL atomica y duraderamente con el snapshot consolidado actual."""
+        with self._exclusive_file_lock():
+            fd, tmp_name = tempfile.mkstemp(
+                dir=str(self._path.parent),
+                prefix=f".{self._path.name}.",
+                suffix=".tmp",
+            )
+            tmp_path = Path(tmp_name)
+            try:
+                next_lsn = 0
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    if snapshot_records:
+                        payload = json.dumps(
+                            list(snapshot_records), ensure_ascii=False, separators=(",", ":")
+                        )
+                        crc = zlib.crc32(payload.encode("utf-8")) & 0xFFFFFFFF
+                        next_lsn = 1
+                        fh.write(f"1|{crc:08x}|{payload}\n")
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.replace(tmp_path, self._path)
+                _fsync_directory(self._path.parent)
+                self._lsn = next_lsn
+                return next_lsn
+            except BaseException:
+                if tmp_path.exists():
+                    tmp_path.unlink()
+                raise
+
     def recover_batches(self) -> list[list[str]]:
         """Recupera todos los lotes integros descartando escrituras truncadas o corruptas."""
-        batches, _ = self._scan_valid_prefix()
-        return batches
+        with self._exclusive_file_lock():
+            batches, _ = self._scan_valid_prefix()
+            return batches
 
     def recover_records(self) -> list[str]:
         """Aplana todos los registros individuales de los lotes integros recuperados."""

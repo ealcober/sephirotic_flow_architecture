@@ -119,20 +119,18 @@ def replay(path: Path) -> LedgerState:
 
 def run_demo(log_path: Path) -> tuple[LedgerState, YesodView]:
     wal = WriteAheadLogSink(log_path)
-    initial = replay(log_path)
 
-    def persist_before_commit(next_state: LedgerState) -> None:
-        committed_count = len(engine.state.entries)
-        delta_entries = next_state.entries[committed_count:]
-        if delta_entries:
-            wal.materialize_batch([serialize(e) for e in delta_entries])
+    def sync_wal(target_state: LedgerState) -> None:
+        wal.compact([serialize(e) for e in target_state.entries])
 
     engine = SephiroticEngine[LedgerState, LedgerIntent](
-        initial_state=initial,
+        initial_state=replay(log_path),
         jesed_mutate=ledger_mutate,
         guevura_validate=ledger_validate,
         max_reconciliation_steps=3,
-        before_commit=persist_before_commit,
+        before_commit=sync_wal,
+        on_undo=sync_wal,
+        rota_codec=LedgerRota(),
     )
     debit = LedgerEntry("cash", -100, "tx-1")
     credit = LedgerEntry("sales", 100, "tx-1")

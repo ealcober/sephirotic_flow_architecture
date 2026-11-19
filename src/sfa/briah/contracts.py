@@ -1,6 +1,6 @@
 from __future__ import annotations
 from dataclasses import dataclass
-from typing import Generic, Protocol, TypeVar
+from typing import Generic, Literal, Protocol, TypeVar
 from sfa.atziluth.axioms import SephirotNode
 
 S = TypeVar("S")
@@ -34,3 +34,15 @@ class ShinReconciler(Protocol, Generic[S]):
 class ValidationResult:
     valid: bool
     errors: tuple[str, ...] = ()
+
+
+DispatchStatus = Literal["committed", "rejected", "cas_conflict"]
+
+
+@dataclass(frozen=True, slots=True)
+class DispatchOutcome(Generic[S]):
+    """Resultado detallado de un ciclo de despacho en SephiroticEngine."""
+    accepted: bool
+    status: DispatchStatus
+    state: S
+    version: int

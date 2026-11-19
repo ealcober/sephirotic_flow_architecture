@@ -319,6 +319,7 @@ def test_undo_and_redo_preserve_history_if_before_commit_fails() -> None:
         jesed_mutate=lambda s, d: s + d,
         guevura_validate=lambda c, s: ValidationResult(valid=True),
         before_commit=flaky_persist,
+        on_undo=flaky_persist,
     )
     assert engine.dispatch(9) is True
     assert engine.state == 10
@@ -419,3 +420,86 @@ def test_blocks_str_format_dunder_permutations_dos_and_sql_nested_comments() -> 
         buf.slice_typed(level=0, node=SephirotNode.KETER, format_char="d")
     assert len(buf._slices) == 0
     buf.close()
+
+
+def test_zerogc_ipc_attach_create_false_and_ex04_undo_wal_sync(tmp_path: Path) -> None:
+    from examples.ex04_wal_resilient_ledger.main import (
+        LedgerEntry,
+        LedgerIntent,
+        LedgerRota,
+        LedgerState,
+        ledger_mutate,
+        ledger_validate,
+        replay,
+        serialize,
+    )
+    from sfa.atziluth.axioms import SephirotNode
+    from sfa.yetzirah.engine import ZeroGCBuffer
+
+    creator = ZeroGCBuffer(byte_size=80, stride=8, create=True)
+    try:
+        c_view = creator.slice_typed(level=0, node=SephirotNode.TIFERET, format_char="d")
+        c_view[0] = 123.5
+
+        consumer = ZeroGCBuffer(byte_size=80, name=creator.name, stride=8, create=False)
+        try:
+            r_view = consumer.slice_typed(level=0, node=SephirotNode.TIFERET, format_char="d")
+            assert r_view[0] == 123.5
+        finally:
+            consumer.close()
+    finally:
+        creator.close()
+
+    wal_path = tmp_path / "sync_undo.wal"
+    wal = WriteAheadLogSink(wal_path)
+
+    def sync_wal(st: LedgerState) -> None:
+        wal.compact([serialize(e) for e in st.entries])
+
+    engine = SephiroticEngine[LedgerState, LedgerIntent](
+        initial_state=LedgerState(),
+        jesed_mutate=ledger_mutate,
+        guevura_validate=ledger_validate,
+        before_commit=sync_wal,
+        on_undo=sync_wal,
+        rota_codec=LedgerRota(),
+    )
+    tx = (
+        LedgerEntry("cash", -500, "tx-undo"),
+        LedgerEntry("revenue", 500, "tx-undo"),
+    )
+    assert engine.dispatch(LedgerIntent(tx, "apply")) is True
+    assert len(replay(wal_path).entries) == 2
+
+    assert engine.undo() is True
+    assert len(engine.state.entries) == 0
+    assert len(replay(wal_path).entries) == 0
+
+
+def test_blocks_chained_seq_mult_lambda_recursion_nested_range_and_pg_stat() -> None:
+    guard = CompositeGuevuraGuard(
+        rules=(
+            ToolAllowlistGuard(frozenset({"python_exec", "sql_query"})),
+            AstCodeSafetyGuard(),
+            SqlReadOnlyGuard(),
+        )
+    )
+    plan = AgentPlan(
+        goal="Latest bypass vectors",
+        steps=(
+            ToolCall("python_exec", {"code": "a = [0] * 1000\nb = a * 1000"}),
+            ToolCall("python_exec", {"code": "f = lambda x: f(x)\nf(1)"}),
+            ToolCall("python_exec", {"code": "for i in range(5000):\n    for j in range(5000):\n        pass"}),
+            ToolCall("sql_query", {"query": "SELECT set_config('log_statement', 'none', false);"}),
+            ToolCall("sql_query", {"query": "SELECT pg_stat_file('/etc/passwd');"}),
+            ToolCall("sql_query", {"query": "SELECT pg_ls_waldir();"}),
+        ),
+    )
+    verdict = guard.validate(AgentState(pending_plan=plan), AgentState())
+    assert verdict.valid is False
+    assert any("FORBIDDEN_CHAINED_SEQUENCE_MULTIPLICATION" in e for e in verdict.errors)
+    assert any("FORBIDDEN_RECURSION" in e for e in verdict.errors)
+    assert any("FORBIDDEN_NESTED_RANGE_LIMIT" in e for e in verdict.errors)
+    assert any("SET_CONFIG" in e for e in verdict.errors)
+    assert any("PG_STAT_FILE" in e for e in verdict.errors)
+    assert any("PG_LS_WALDIR" in e for e in verdict.errors)

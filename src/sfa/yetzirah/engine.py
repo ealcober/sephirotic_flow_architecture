@@ -6,8 +6,13 @@ import weakref
 from contextvars import ContextVar
 from multiprocessing.shared_memory import SharedMemory
 from typing import Callable, Generic, Literal, TypeVar, overload
-from sfa.atziluth.axioms import NODES_PER_TREE, SephirotNode
-from sfa.briah.contracts import RotaPath, ShinReconciler, ValidationResult
+from sfa.atziluth.axioms import NODES_PER_TREE, SephirotNode, validate_topology_axioms
+from sfa.briah.contracts import (
+    DispatchOutcome,
+    RotaPath,
+    ShinReconciler,
+    ValidationResult,
+)
 
 S = TypeVar("S")
 I = TypeVar("I")
@@ -25,19 +30,20 @@ def get_daat_context() -> dict[str, object]:
     return ctx
 
 
-def _cleanup_shm(shm: SharedMemory) -> None:
+def _cleanup_shm(shm: SharedMemory, unlink: bool) -> None:
     try:
         shm.close()
     except Exception:
         pass
-    try:
-        shm.unlink()
-    except Exception:
-        pass
+    if unlink:
+        try:
+            shm.unlink()
+        except Exception:
+            pass
 
 
 class ZeroGCBuffer:
-    """Buffer contiguo 2D [niveles][10 nodos] sobre SharedMemory sin heap en hot loop."""
+    """Buffer contiguo 2D [niveles][10 nodos] sobre SharedMemory (soporta IPC create=True/False)."""
 
     NODES_PER_TREE: int = NODES_PER_TREE
 
@@ -46,19 +52,32 @@ class ZeroGCBuffer:
         byte_size: int,
         name: str | None = None,
         stride: int | None = None,
+        create: bool = True,
     ) -> None:
         if byte_size <= 0:
             raise ValueError("byte_size debe ser mayor que cero.")
         if stride is not None and stride <= 0:
             raise ValueError("stride debe ser mayor que cero.")
-        self._shm = SharedMemory(create=True, size=byte_size, name=name)
+        if not create and not name:
+            raise ValueError("Se requiere 'name' para adjuntarse a un segmento existente (create=False).")
+        self._owns_segment = create
+        self._shm = SharedMemory(create=create, size=byte_size, name=name)
         if self._shm.buf is None:
             raise RuntimeError("No se pudo asignar el buffer de memoria compartida.")
+        if self._shm.size < byte_size:
+            self._shm.close()
+            raise ValueError("El segmento existente es menor que byte_size.")
         self.view: memoryview[int] = self._shm.buf
         self._fixed_stride: int | None = stride
         self._slices: list[memoryview[int] | memoryview[float]] = []
         self._closed = False
-        self._finalizer = weakref.finalize(self, _cleanup_shm, self._shm)
+        self._finalizer = weakref.finalize(
+            self, _cleanup_shm, self._shm, self._owns_segment
+        )
+
+    @property
+    def name(self) -> str:
+        return self._shm.name
 
     def __enter__(self) -> ZeroGCBuffer:
         return self
@@ -139,13 +158,12 @@ class ZeroGCBuffer:
         self._slices.clear()
         self.view.release()
         self._finalizer.detach()
-        self._shm.close()
-        self._shm.unlink()
+        _cleanup_shm(self._shm, self._owns_segment)
         self._closed = True
 
 
 class SephiroticEngine(Generic[S, I]):
-    """Motor Sefirotico Determinista con CAS optimista, WAL pre-commit y Undo/Redo atomico."""
+    """Motor Sefirotico Determinista con OCC versionado, historial ROTA y Undo/Redo atomico."""
 
     def __init__(
         self,
@@ -159,15 +177,19 @@ class SephiroticEngine(Generic[S, I]):
         on_commit: Callable[[S], S] | None = None,
         before_commit: Callable[[S], None] | None = None,
         on_undo: Callable[[S], None] | None = None,
+        rota_codec: RotaPath[S, str] | None = None,
     ) -> None:
+        if not validate_topology_axioms():
+            raise RuntimeError("Axiomas topologicos SFA inconsistentes.")
         if max_history <= 0:
             raise ValueError("max_history debe ser mayor que cero.")
         if max_cas_retries <= 0:
             raise ValueError("max_cas_retries debe ser mayor que cero.")
         self._tiferet_state: S = initial_state
         self._version: int = 0
-        self._hod_history: collections.deque[S] = collections.deque(maxlen=max_history)
-        self._redo_history: collections.deque[S] = collections.deque(maxlen=max_history)
+        self._rota_codec = rota_codec
+        self._hod_history: collections.deque[S | str] = collections.deque(maxlen=max_history)
+        self._redo_history: collections.deque[S | str] = collections.deque(maxlen=max_history)
         self._lock = threading.RLock()
         self._jesed = jesed_mutate
         self._guevura = guevura_validate
@@ -177,6 +199,18 @@ class SephiroticEngine(Generic[S, I]):
         self._on_commit = on_commit
         self._before_commit = before_commit
         self._on_undo = on_undo
+
+    def _encode_snapshot(self, state: S) -> S | str:
+        if self._rota_codec is not None:
+            return self._rota_codec.forward(state)
+        return state
+
+    def _decode_snapshot(self, entry: S | str) -> S:
+        if self._rota_codec is not None:
+            if not isinstance(entry, str):
+                raise TypeError("Se esperaba snapshot codificado como str desde RotaPath.")
+            return self._rota_codec.backward(entry)
+        return entry  # type: ignore[return-value]
 
     @property
     def state(self) -> S:
@@ -188,11 +222,11 @@ class SephiroticEngine(Generic[S, I]):
         with self._lock:
             return self._version
 
-    def dispatch_result(
+    def dispatch_outcome(
         self,
         intent: I,
         daat_context: dict[str, object] | None = None,
-    ) -> tuple[bool, S]:
+    ) -> DispatchOutcome[S]:
         token = DAAT_ABYSS_BUS.set(daat_context if daat_context is not None else {})
         try:
             for _cas_attempt in range(self._max_cas_retries):
@@ -216,7 +250,13 @@ class SephiroticEngine(Generic[S, I]):
                         break
 
                 if accepted_candidate is None:
-                    return False, self.state
+                    with self._lock:
+                        return DispatchOutcome(
+                            accepted=False,
+                            status="rejected",
+                            state=self._tiferet_state,
+                            version=self._version,
+                        )
 
                 with self._lock:
                     if self._version != expected_version:
@@ -228,44 +268,60 @@ class SephiroticEngine(Generic[S, I]):
                     )
                     if self._before_commit is not None:
                         self._before_commit(committed)
-                    self._hod_history.append(self._tiferet_state)
+                    self._hod_history.append(self._encode_snapshot(self._tiferet_state))
                     self._redo_history.clear()
                     self._tiferet_state = committed
                     self._version += 1
-                    return True, committed
+                    return DispatchOutcome(
+                        accepted=True,
+                        status="committed",
+                        state=committed,
+                        version=self._version,
+                    )
 
-            return False, self.state
+            with self._lock:
+                return DispatchOutcome(
+                    accepted=False,
+                    status="cas_conflict",
+                    state=self._tiferet_state,
+                    version=self._version,
+                )
         finally:
             DAAT_ABYSS_BUS.reset(token)
 
+    def dispatch_result(
+        self,
+        intent: I,
+        daat_context: dict[str, object] | None = None,
+    ) -> tuple[bool, S]:
+        outcome = self.dispatch_outcome(intent, daat_context=daat_context)
+        return outcome.accepted, outcome.state
+
     def dispatch(self, intent: I, daat_context: dict[str, object] | None = None) -> bool:
-        accepted, _ = self.dispatch_result(intent, daat_context=daat_context)
-        return accepted
+        return self.dispatch_outcome(intent, daat_context=daat_context).accepted
 
     def undo(self) -> bool:
         with self._lock:
             if not self._hod_history:
                 return False
-            previous_state = self._hod_history[-1]
-            if self._before_commit is not None:
-                self._before_commit(previous_state)
-            self._hod_history.pop()
-            self._redo_history.append(self._tiferet_state)
-            self._tiferet_state = previous_state
-            self._version += 1
+            previous_state = self._decode_snapshot(self._hod_history[-1])
             if self._on_undo is not None:
                 self._on_undo(previous_state)
+            self._hod_history.pop()
+            self._redo_history.append(self._encode_snapshot(self._tiferet_state))
+            self._tiferet_state = previous_state
+            self._version += 1
             return True
 
     def redo(self) -> bool:
         with self._lock:
             if not self._redo_history:
                 return False
-            next_state = self._redo_history[-1]
+            next_state = self._decode_snapshot(self._redo_history[-1])
             if self._before_commit is not None:
                 self._before_commit(next_state)
             self._redo_history.pop()
-            self._hod_history.append(self._tiferet_state)
+            self._hod_history.append(self._encode_snapshot(self._tiferet_state))
             self._tiferet_state = next_state
             self._version += 1
             return True
@@ -273,6 +329,7 @@ class SephiroticEngine(Generic[S, I]):
 
 __all__ = [
     "DAAT_ABYSS_BUS",
+    "DispatchOutcome",
     "RotaPath",
     "SephirotNode",
     "SephiroticEngine",
