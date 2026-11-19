@@ -119,26 +119,30 @@ def replay(path: Path) -> LedgerState:
 
 def run_demo(log_path: Path) -> tuple[LedgerState, YesodView]:
     wal = WriteAheadLogSink(log_path)
+    initial = replay(log_path)
 
-    def sync_wal(target_state: LedgerState) -> None:
+    def append_delta_wal(target_state: LedgerState) -> None:
+        committed_count = len(engine.state.entries)
+        delta_entries = target_state.entries[committed_count:]
+        if delta_entries:
+            wal.materialize_batch([serialize(e) for e in delta_entries])
+
+    def compact_on_undo(target_state: LedgerState) -> None:
         wal.compact([serialize(e) for e in target_state.entries])
 
     engine = SephiroticEngine[LedgerState, LedgerIntent](
-        initial_state=replay(log_path),
+        initial_state=initial,
         jesed_mutate=ledger_mutate,
         guevura_validate=ledger_validate,
         max_reconciliation_steps=3,
-        before_commit=sync_wal,
-        on_undo=sync_wal,
+        before_commit=append_delta_wal,
+        on_undo=compact_on_undo,
         rota_codec=LedgerRota(),
     )
     debit = LedgerEntry("cash", -100, "tx-1")
     credit = LedgerEntry("sales", 100, "tx-1")
 
-    # 1. Guevura rechaza un asiento desbalanceado sin tocar Tiferet ni el WAL
     assert engine.dispatch(LedgerIntent((debit,), "apply")) is False
-
-    # 2. Transaccion atomica de partida doble persistida en WAL antes del commit en Tiferet
     assert engine.dispatch(LedgerIntent((debit, credit), "apply")) is True
 
     rehydrated = replay(log_path)

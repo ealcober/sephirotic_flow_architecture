@@ -1,5 +1,6 @@
 from __future__ import annotations
-from dataclasses import dataclass
+import uuid
+from dataclasses import dataclass, field
 from typing import Protocol
 
 
@@ -17,6 +18,7 @@ class AgentPlan:
     goal: str
     steps: tuple[ToolCall, ...]
     revision: int = 0
+    plan_id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
 
 @dataclass(frozen=True, slots=True)

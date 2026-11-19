@@ -38,7 +38,7 @@ def _fsync_directory(directory: Path) -> None:
 
 
 class WriteAheadLogSink:
-    """Write-Ahead Log atomico O(1) con LSN, CRC32, streaming recovery y compactacion."""
+    """Write-Ahead Log atomico O(1) con LSN, CRC32, tail-seek multi-escritor y compactacion."""
 
     def __init__(self, log_path: Path) -> None:
         self._path = log_path
@@ -49,11 +49,11 @@ class WriteAheadLogSink:
         self._known_stat: tuple[int, int] | None = None
         with self._exclusive_file_lock():
             existed = self._path.exists()
-            batches, valid_bytes = self._scan_valid_prefix()
+            count, valid_bytes = self._count_valid_prefix()
             if existed and valid_bytes < self._path.stat().st_size:
                 os.truncate(self._path, valid_bytes)
                 _fsync_directory(self._path.parent)
-            self._lsn = len(batches)
+            self._lsn = count
             self._refresh_stat_locked()
 
     def _refresh_stat_locked(self) -> None:
@@ -81,8 +81,70 @@ class WriteAheadLogSink:
                     else:
                         fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
 
+    def _read_last_lsn_from_tail(self) -> int:
+        """Lee unicamente la ultima trama desde EOF en O(1) sin reescanear el fichero."""
+        if not self._path.exists():
+            return 0
+        size = self._path.stat().st_size
+        if size == 0:
+            return 0
+        with self._path.open("rb") as fh:
+            chunk_size = 4096
+            pos = size
+            buf = b""
+            while pos > 0:
+                read_len = min(chunk_size, pos)
+                pos -= read_len
+                fh.seek(pos)
+                buf = fh.read(read_len) + buf
+                trimmed = buf[:-1] if buf.endswith(b"\n") else buf
+                nl_idx = trimmed.rfind(b"\n")
+                if nl_idx != -1:
+                    last_line = trimmed[nl_idx + 1 :]
+                    break
+            else:
+                last_line = buf[:-1] if buf.endswith(b"\n") else buf
+
+        line = last_line.decode("utf-8", errors="replace")
+        parts = line.split("|", 2)
+        if len(parts) == 3 and parts[0].isdigit():
+            return int(parts[0])
+        count, _ = self._count_valid_prefix()
+        return count
+
+    def _count_valid_prefix(self) -> tuple[int, int]:
+        """Cuenta tramas validas en streaming O(1) RAM sin retener registros en memoria."""
+        if not self._path.exists():
+            return 0, 0
+        count = 0
+        valid_offset = 0
+        with self._path.open("rb") as fh:
+            for raw_line in fh:
+                if not raw_line.endswith(b"\n"):
+                    break
+                line = raw_line[:-1].decode("utf-8", errors="replace")
+                parts = line.split("|", 2)
+                if len(parts) != 3:
+                    break
+                lsn_str, crc_hex, payload = parts
+                if not lsn_str.isdigit() or len(crc_hex) != 8:
+                    break
+                expected_crc = int(crc_hex, 16)
+                actual_crc = zlib.crc32(payload.encode("utf-8")) & 0xFFFFFFFF
+                if expected_crc != actual_crc:
+                    break
+                try:
+                    decoded = json.loads(payload)
+                except json.JSONDecodeError:
+                    break
+                if not isinstance(decoded, list) or not all(isinstance(x, str) for x in decoded):
+                    break
+                count += 1
+                valid_offset += len(raw_line)
+        return count, valid_offset
+
     def _scan_valid_prefix(self) -> tuple[list[list[str]], int]:
-        """Escanea tramas linea a linea en streaming sin cargar archivos multi-GB en RAM."""
+        """Recupera tramas validas en streaming para rehidratacion explicita."""
         if not self._path.exists():
             return [], 0
         batches: list[list[str]] = []
@@ -113,7 +175,7 @@ class WriteAheadLogSink:
         return batches, valid_offset
 
     def materialize_batch(self, records: Sequence[str]) -> int:
-        """Persiste un lote transaccional atomico en O(1) con checksum CRC32 y fsync."""
+        """Persiste un lote transaccional atomico en O(1) incluso con multiples escritores."""
         payload = json.dumps(list(records), ensure_ascii=False, separators=(",", ":"))
         crc = zlib.crc32(payload.encode("utf-8")) & 0xFFFFFFFF
         with self._exclusive_file_lock():
@@ -123,8 +185,7 @@ class WriteAheadLogSink:
                 st = self._path.stat()
                 current_stat = (st.st_ino, st.st_size)
             if current_stat != self._known_stat:
-                batches, _ = self._scan_valid_prefix()
-                self._lsn = len(batches)
+                self._lsn = self._read_last_lsn_from_tail()
 
             next_lsn = self._lsn + 1
             frame = f"{next_lsn}|{crc:08x}|{payload}\n"

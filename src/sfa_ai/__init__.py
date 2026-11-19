@@ -15,6 +15,7 @@ from sfa_ai.guardrails import (
 )
 from sfa_ai.models import AgentPlan, AgentState, LLMPlanner, ToolCall
 from sfa_ai.reconciler import AgentShinReconciler, SwarmOrchestrator
+from sfa_ai.sandbox import SandboxExecutionResult, SubprocessPythonSandbox
 
 __all__ = [
     "AgentPlan",
@@ -28,7 +29,9 @@ __all__ = [
     "LLMTransportError",
     "OpenAICompatiblePlanner",
     "PlanRule",
+    "SandboxExecutionResult",
     "SqlReadOnlyGuard",
+    "SubprocessPythonSandbox",
     "SwarmOrchestrator",
     "ToolAllowlistGuard",
     "ToolCall",

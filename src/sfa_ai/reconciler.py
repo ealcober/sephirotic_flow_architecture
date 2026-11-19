@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import threading
 from dataclasses import replace
 from typing import Callable
@@ -85,7 +86,7 @@ def _merge_concurrent_agent_state(
 
 
 class SwarmOrchestrator:
-    """Orquestador Sefirotico thread-safe para Enjambres Multi-Agente con Tool Calling y ReAct acotado."""
+    """Orquestador Sefirotico thread-safe y async-ready para Enjambres Multi-Agente."""
     def __init__(
         self,
         planner: LLMPlanner,
@@ -128,10 +129,14 @@ class SwarmOrchestrator:
         )
 
     @staticmethod
-    def _retract_failed_plan(failed_plan: AgentPlan) -> Callable[[AgentState], AgentState]:
+    def _retract_plan_by_id(target_plan_id: str) -> Callable[[AgentState], AgentState]:
         def _strip(st: AgentState) -> AgentState:
-            filtered = tuple(p for p in st.approved_plans if p != failed_plan)
-            new_pending = None if st.pending_plan == failed_plan else st.pending_plan
+            filtered = tuple(p for p in st.approved_plans if p.plan_id != target_plan_id)
+            new_pending = (
+                None
+                if (st.pending_plan is not None and st.pending_plan.plan_id == target_plan_id)
+                else st.pending_plan
+            )
             return replace(st, pending_plan=new_pending, approved_plans=filtered)
 
         return _strip
@@ -149,12 +154,20 @@ class SwarmOrchestrator:
                 with self._maljut_lock:
                     self._engine.abort_unmaterialized_commit(
                         outcome.state,
-                        reconcile_concurrent=self._retract_failed_plan(approved_plan),
+                        reconcile_concurrent=self._retract_plan_by_id(approved_plan.plan_id),
                     )
                     if self._compensate is not None:
                         self._compensate.materialize(approved_plan)
                 raise
         return True
+
+    async def execute_goal_async(
+        self,
+        goal: str,
+        daat_context: dict[str, object] | None = None,
+    ) -> bool:
+        """Version asincrona no bloqueante para event loops asyncio."""
+        return await asyncio.to_thread(self.execute_goal, goal, daat_context=daat_context)
 
     def execute_with_observation(
         self,
@@ -177,8 +190,15 @@ class SwarmOrchestrator:
 
             plan = outcome.state.pending_plan
             if self._maljut is not None:
-                with self._maljut_lock:
+                try:
                     self._maljut.materialize(plan)
+                except BaseException:
+                    with self._maljut_lock:
+                        self._engine.abort_unmaterialized_commit(
+                            outcome.state,
+                            reconcile_concurrent=self._retract_plan_by_id(plan.plan_id),
+                        )
+                    raise
 
             for step in plan.steps:
                 obs = tool_executor(step)
@@ -188,6 +208,21 @@ class SwarmOrchestrator:
                 return True, tuple(observations)
 
         return True, tuple(observations)
+
+    def rollback_plan(self, plan_id: str) -> bool:
+        """Revierte un plan especifico por su plan_id unico sin afectar commits concurrentes."""
+        with self._maljut_lock:
+            current = self._engine.state
+            target = next((p for p in current.approved_plans if p.plan_id == plan_id), None)
+            if target is None:
+                return False
+            retracted = self._engine.abort_unmaterialized_commit(
+                expected_state=AgentState(),
+                reconcile_concurrent=self._retract_plan_by_id(plan_id),
+            )
+            if retracted and self._compensate is not None:
+                self._compensate.materialize(target)
+            return retracted
 
     def rollback(self) -> bool:
         with self._maljut_lock:

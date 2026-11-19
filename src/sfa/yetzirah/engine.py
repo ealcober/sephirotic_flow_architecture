@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import collections
 import threading
 import weakref
@@ -43,7 +44,7 @@ def _cleanup_shm(shm: SharedMemory, unlink: bool) -> None:
 
 
 class ZeroGCBuffer:
-    """Buffer contiguo 2D [niveles][10 nodos] sobre SharedMemory con cache acotada de vistas."""
+    """Buffer contiguo 2D [niveles][nodes_per_level] sobre SharedMemory (soporta IPC create=True/False)."""
 
     NODES_PER_TREE: int = NODES_PER_TREE
 
@@ -53,16 +54,20 @@ class ZeroGCBuffer:
         name: str | None = None,
         stride: int | None = None,
         create: bool = True,
+        nodes_per_level: int = NODES_PER_TREE,
     ) -> None:
         if byte_size <= 0:
             raise ValueError("byte_size debe ser mayor que cero.")
         if stride is not None and stride <= 0:
             raise ValueError("stride debe ser mayor que cero.")
+        if nodes_per_level <= 0:
+            raise ValueError("nodes_per_level debe ser mayor que cero.")
         if not create and not name:
             raise ValueError(
                 "Se requiere 'name' para adjuntarse a un segmento existente (create=False)."
             )
         self._owns_segment = create
+        self._nodes_per_level = nodes_per_level
         self._shm = SharedMemory(create=create, size=byte_size, name=name)
         if self._shm.buf is None:
             raise RuntimeError("No se pudo asignar el buffer de memoria compartida.")
@@ -94,13 +99,16 @@ class ZeroGCBuffer:
     def slice_fractal(
         self,
         level: int,
-        node: SephirotNode,
+        node: SephirotNode | int,
         stride: int | None = None,
     ) -> memoryview[int]:
         if self._closed:
             raise RuntimeError("El buffer Zero-GC ya fue cerrado.")
         if level < 0:
             raise ValueError("level debe ser no negativo.")
+        node_idx = int(node)
+        if node_idx < 0 or node_idx >= self._nodes_per_level:
+            raise ValueError(f"node index {node_idx} fuera de rango 0..{self._nodes_per_level - 1}.")
         effective_stride = stride if stride is not None else self._fixed_stride
         if effective_stride is None or effective_stride <= 0:
             raise ValueError("stride debe ser mayor que cero.")
@@ -111,11 +119,11 @@ class ZeroGCBuffer:
                 f"Stride inconsistente ({effective_stride} != {self._fixed_stride}): "
                 "previene solapamiento silencioso de memoria."
             )
-        cache_key = (level, int(node), effective_stride)
+        cache_key = (level, node_idx, effective_stride)
         cached = self._raw_cache.get(cache_key)
         if cached is not None:
             return cached
-        offset = (level * self.NODES_PER_TREE + int(node)) * effective_stride
+        offset = (level * self._nodes_per_level + node_idx) * effective_stride
         if offset + effective_stride > self._shm.size:
             raise ValueError("La vista solicitada excede el tamano del buffer.")
         subview = self.view[offset : offset + effective_stride]
@@ -127,7 +135,7 @@ class ZeroGCBuffer:
     def slice_typed(
         self,
         level: int,
-        node: SephirotNode,
+        node: SephirotNode | int,
         format_char: Literal["f", "@f", "d", "@d"] = ...,
         stride: int | None = None,
     ) -> memoryview[float]: ...
@@ -136,7 +144,7 @@ class ZeroGCBuffer:
     def slice_typed(
         self,
         level: int,
-        node: SephirotNode,
+        node: SephirotNode | int,
         format_char: Literal["b", "B", "h", "H", "i", "I", "l", "L", "q", "Q"],
         stride: int | None = None,
     ) -> memoryview[int]: ...
@@ -144,7 +152,7 @@ class ZeroGCBuffer:
     def slice_typed(
         self,
         level: int,
-        node: SephirotNode,
+        node: SephirotNode | int,
         format_char: Literal[
             "f", "@f", "d", "@d", "b", "B", "h", "H", "i", "I", "l", "L", "q", "Q"
         ] = "d",
@@ -185,7 +193,7 @@ class ZeroGCBuffer:
 
 
 class SephiroticEngine(Generic[S, I]):
-    """Motor Sefirotico Determinista con pipeline completo de 10 nodos (0..9) y OCC versionado."""
+    """Motor Sefirotico Determinista con I/O no bloqueante para lectores, OCC y soporte async."""
 
     def __init__(
         self,
@@ -220,6 +228,7 @@ class SephiroticEngine(Generic[S, I]):
         self._hod_history: collections.deque[S | str] = collections.deque(maxlen=max_history)
         self._redo_history: collections.deque[S | str] = collections.deque(maxlen=max_history)
         self._lock = threading.RLock()
+        self._io_lock = threading.RLock()
         self._keter = keter_dispatch
         self._jojma = jojma_ingest
         self._bina = bina_parse
@@ -281,7 +290,8 @@ class SephiroticEngine(Generic[S, I]):
         projected: object = (
             self._yesod(committed) if self._yesod is not None else committed
         )
-        self._last_yesod_projection = projected
+        with self._lock:
+            self._last_yesod_projection = projected
         if self._maljut is not None:
             self._maljut(projected)
 
@@ -322,37 +332,45 @@ class SephiroticEngine(Generic[S, I]):
                             version=self._version,
                         )
 
-                with self._lock:
-                    candidate_to_commit = accepted_candidate
-                    if self._version != expected_version:
-                        if self._merge_on_conflict is None:
-                            continue
-                        merged = self._merge_on_conflict(
-                            accepted_candidate, self._tiferet_state, normalized_intent
+                # Serializar solo el tramo I/O sin bloquear lectores de engine.state ni Jesed
+                with self._io_lock:
+                    with self._lock:
+                        candidate_to_commit = accepted_candidate
+                        if self._version != expected_version:
+                            if self._merge_on_conflict is None:
+                                continue
+                            merged = self._merge_on_conflict(
+                                accepted_candidate, self._tiferet_state, normalized_intent
+                            )
+                            if merged is None:
+                                continue
+                            recheck = self._guevura(merged, self._tiferet_state)
+                            if not recheck.valid:
+                                continue
+                            candidate_to_commit = merged
+                        committed = (
+                            self._on_commit(candidate_to_commit)
+                            if self._on_commit is not None
+                            else candidate_to_commit
                         )
-                        if merged is None:
-                            continue
-                        recheck = self._guevura(merged, self._tiferet_state)
-                        if not recheck.valid:
-                            continue
-                        candidate_to_commit = merged
-                    committed = (
-                        self._on_commit(candidate_to_commit)
-                        if self._on_commit is not None
-                        else candidate_to_commit
-                    )
+
+                    # I/O de persistencia previa fuera de _lock para no congelar lecturas
                     if self._before_commit is not None:
                         self._before_commit(committed)
-                    self._hod_history.append(self._encode_snapshot(self._tiferet_state))
-                    self._redo_history.clear()
-                    self._tiferet_state = committed
-                    self._version += 1
+
+                    with self._lock:
+                        self._hod_history.append(self._encode_snapshot(self._tiferet_state))
+                        self._redo_history.clear()
+                        self._tiferet_state = committed
+                        self._version += 1
+                        new_version = self._version
+
                     self._emit_post_commit_projections(committed)
                     return DispatchOutcome(
                         accepted=True,
                         status="committed",
                         state=committed,
-                        version=self._version,
+                        version=new_version,
                     )
 
             with self._lock:
@@ -364,6 +382,25 @@ class SephiroticEngine(Generic[S, I]):
                 )
         finally:
             DAAT_ABYSS_BUS.reset(token)
+
+    async def dispatch_outcome_async(
+        self,
+        intent: I,
+        daat_context: dict[str, object] | None = None,
+    ) -> DispatchOutcome[S]:
+        """Ejecuta dispatch_outcome sin bloquear el event loop de asyncio (propaga ContextVar)."""
+        return await asyncio.to_thread(
+            self.dispatch_outcome, intent, daat_context=daat_context
+        )
+
+    async def dispatch_async(
+        self,
+        intent: I,
+        daat_context: dict[str, object] | None = None,
+    ) -> bool:
+        """Ejecuta dispatch sin bloquear el event loop de asyncio."""
+        outcome = await self.dispatch_outcome_async(intent, daat_context=daat_context)
+        return outcome.accepted
 
     def dispatch_result(
         self,
@@ -413,34 +450,42 @@ class SephiroticEngine(Generic[S, I]):
             return False
 
     def undo(self) -> bool:
-        with self._lock:
-            if not self._hod_history:
-                return False
-            previous_state = self._decode_snapshot(self._hod_history[-1])
+        with self._io_lock:
+            with self._lock:
+                if not self._hod_history:
+                    return False
+                previous_state = self._decode_snapshot(self._hod_history[-1])
             if self._on_undo is not None:
                 self._on_undo(previous_state)
-            self._hod_history.pop()
-            self._redo_history.append(self._encode_snapshot(self._tiferet_state))
-            self._tiferet_state = previous_state
-            self._version += 1
-            self._last_yesod_projection = (
-                self._yesod(previous_state)
-                if self._yesod is not None
-                else previous_state
-            )
-            return True
+            with self._lock:
+                if not self._hod_history:
+                    return False
+                self._hod_history.pop()
+                self._redo_history.append(self._encode_snapshot(self._tiferet_state))
+                self._tiferet_state = previous_state
+                self._version += 1
+                self._last_yesod_projection = (
+                    self._yesod(previous_state)
+                    if self._yesod is not None
+                    else previous_state
+                )
+                return True
 
     def redo(self) -> bool:
-        with self._lock:
-            if not self._redo_history:
-                return False
-            next_state = self._decode_snapshot(self._redo_history[-1])
+        with self._io_lock:
+            with self._lock:
+                if not self._redo_history:
+                    return False
+                next_state = self._decode_snapshot(self._redo_history[-1])
             if self._before_commit is not None:
                 self._before_commit(next_state)
-            self._redo_history.pop()
-            self._hod_history.append(self._encode_snapshot(self._tiferet_state))
-            self._tiferet_state = next_state
-            self._version += 1
+            with self._lock:
+                if not self._redo_history:
+                    return False
+                self._redo_history.pop()
+                self._hod_history.append(self._encode_snapshot(self._tiferet_state))
+                self._tiferet_state = next_state
+                self._version += 1
             self._emit_post_commit_projections(next_state)
             return True
 

@@ -323,49 +323,61 @@ class AstCodeSafetyGuard:
                     f"STEP[{step_idx}] FORBIDDEN_DYNAMIC_NESTED_ITERABLE"
                 )
 
-        def check_in_loop_self_growth(node: ast.AST, depth: int) -> None:
+        def check_in_loop_growth(node: ast.AST, depth: int, loop_targets: frozenset[str]) -> None:
             if depth <= 0:
                 return
+            # 1. Bloquea cualquier asignacion dentro de un bucle donde el RHS lea la variable asignada
+            #    (cubre z = z + z, x := x * 1000, y s = ''.join([s, s]))
             if isinstance(node, ast.NamedExpr):
-                target_id = node.target.id
-                if isinstance(node.value, ast.BinOp) and isinstance(
-                    node.value.op, (ast.Mult, ast.Add, ast.Pow, ast.LShift)
-                ):
-                    if any(
-                        isinstance(sub, ast.Name) and sub.id == target_id
-                        for sub in ast.walk(node.value)
-                    ):
-                        violations.append(
-                            f"STEP[{step_idx}] FORBIDDEN_IN_LOOP_EXPONENTIAL_GROWTH: '{target_id}'"
-                        )
+                tid = node.target.id
+                if any(isinstance(s, ast.Name) and s.id == tid for s in ast.walk(node.value)):
+                    violations.append(
+                        f"STEP[{step_idx}] FORBIDDEN_IN_LOOP_EXPONENTIAL_GROWTH: '{tid}'"
+                    )
             elif isinstance(node, ast.Assign):
-                target_ids = {t.id for t in node.targets if isinstance(t, ast.Name)}
-                if isinstance(node.value, ast.BinOp) and isinstance(
-                    node.value.op, (ast.Mult, ast.Add, ast.Pow, ast.LShift)
-                ):
-                    for tid in target_ids:
-                        if any(
-                            isinstance(sub, ast.Name) and sub.id == tid
-                            for sub in ast.walk(node.value)
-                        ):
-                            violations.append(
-                                f"STEP[{step_idx}] FORBIDDEN_IN_LOOP_EXPONENTIAL_GROWTH: '{tid}'"
-                            )
+                tids = {x.id for x in node.targets if isinstance(x, ast.Name)}
+                for tid in tids:
+                    if any(isinstance(s, ast.Name) and s.id == tid for s in ast.walk(node.value)):
+                        violations.append(
+                            f"STEP[{step_idx}] FORBIDDEN_IN_LOOP_EXPONENTIAL_GROWTH: '{tid}'"
+                        )
             elif isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
                 if isinstance(node.op, (ast.Mult, ast.Add, ast.Pow, ast.LShift)):
                     violations.append(
                         f"STEP[{step_idx}] FORBIDDEN_IN_LOOP_EXPONENTIAL_GROWTH: '{node.target.id}'"
                     )
+            # 2. Bloquea crecimiento cruzado/por metodos en bucles (a.extend(b); b.extend(a))
+            elif (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+            ):
+                recv_id = node.func.value.id
+                mname = node.func.attr
+                if mname in {"extend", "update"} and recv_id not in loop_targets:
+                    violations.append(
+                        f"STEP[{step_idx}] FORBIDDEN_IN_LOOP_COLLECTION_GROWTH: '{recv_id}.{mname}'"
+                    )
 
-        def visit(node: ast.AST, loop_depth: int, current_fn: str | None) -> None:
+        def _extract_target_names(target: ast.AST) -> frozenset[str]:
+            return frozenset(
+                n.id for n in ast.walk(target) if isinstance(n, ast.Name)
+            )
+
+        def visit(
+            node: ast.AST,
+            loop_depth: int,
+            current_fn: str | None,
+            loop_targets: frozenset[str],
+        ) -> None:
             nonlocal lambda_counter
 
-            check_in_loop_self_growth(node, loop_depth)
+            check_in_loop_growth(node, loop_depth, loop_targets)
 
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 call_graph.setdefault(node.name, set())
                 for child in ast.iter_child_nodes(node):
-                    visit(child, loop_depth, node.name)
+                    visit(child, loop_depth, node.name, loop_targets)
                 return
 
             if isinstance(node, ast.Assign) and isinstance(node.value, ast.Lambda):
@@ -373,14 +385,14 @@ class AstCodeSafetyGuard:
                 fn_label = bound_names[0] if bound_names else f"<lambda_{lambda_counter}>"
                 lambda_counter += 1
                 call_graph.setdefault(fn_label, set())
-                visit(node.value.body, loop_depth, fn_label)
+                visit(node.value.body, loop_depth, fn_label, loop_targets)
                 return
 
             if isinstance(node, ast.Lambda):
                 lambda_counter += 1
                 fn_label = f"<lambda_{lambda_counter}>"
                 call_graph.setdefault(fn_label, set())
-                visit(node.body, loop_depth, fn_label)
+                visit(node.body, loop_depth, fn_label, loop_targets)
                 return
 
             if isinstance(node, ast.For):
@@ -390,8 +402,9 @@ class AstCodeSafetyGuard:
                         f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_LOOP_NESTING: depth={next_depth}"
                     )
                 check_iter_bounds(node.iter, next_depth)
+                next_targets = loop_targets | _extract_target_names(node.target)
                 for child in ast.iter_child_nodes(node):
-                    visit(child, next_depth, current_fn)
+                    visit(child, next_depth, current_fn, next_targets)
                 return
 
             if isinstance(
@@ -402,10 +415,12 @@ class AstCodeSafetyGuard:
                     violations.append(
                         f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_LOOP_NESTING: depth={next_depth}"
                     )
+                next_targets = loop_targets
                 for idx_gen, gen in enumerate(node.generators, start=1):
                     check_iter_bounds(gen.iter, loop_depth + idx_gen)
+                    next_targets = next_targets | _extract_target_names(gen.target)
                 for child in ast.iter_child_nodes(node):
-                    visit(child, next_depth, current_fn)
+                    visit(child, next_depth, current_fn, next_targets)
                 return
 
             if (
@@ -416,9 +431,9 @@ class AstCodeSafetyGuard:
                 call_graph.setdefault(current_fn, set()).add(node.func.id)
 
             for child in ast.iter_child_nodes(node):
-                visit(child, loop_depth, current_fn)
+                visit(child, loop_depth, current_fn, loop_targets)
 
-        visit(tree, 0, None)
+        visit(tree, 0, None, frozenset())
 
         state_map: dict[str, int] = {}
 
@@ -729,6 +744,8 @@ class AstCodeSafetyGuard:
                                 violations.append(
                                     f"STEP[{step_idx}] FORBIDDEN_SELF_REFERENTIAL_MUTATION: '{receiver.id}.{method_name}'"
                                 )
+                elif isinstance(node.func, ast.Subscript):
+                    violations.append(f"STEP[{step_idx}] FORBIDDEN_INDIRECT_CALL")
                 else:
                     violations.append(f"STEP[{step_idx}] FORBIDDEN_DYNAMIC_CALL")
 
@@ -736,31 +753,65 @@ class AstCodeSafetyGuard:
 
 
 class SqlReadOnlyGuard:
-    """Exige consultas SQL SELECT/WITH no recursivas con extraccion completa de tablas (FROM/JOIN/comas/comillas)."""
+    """Exige consultas SQL SELECT/WITH no recursivas con extraccion de subconsultas, dialecto configurable y cota de joins."""
 
     ALLOWED_PREFIX = re.compile(r"^\s*(SELECT|WITH)\b", re.IGNORECASE)
     DOLLAR_QUOTE_PATTERN = re.compile(r"\$\$|\$[A-Za-z_][A-Za-z0-9_]*\$")
-    FORBIDDEN_KEYWORDS = re.compile(
-        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|CALL|DO|SET|SET_CONFIG|LOAD|HANDLER|LOCK|UNLOCK|VACUUM|REINDEX|CLUSTER|REFRESH|ATTACH|DETACH|PRAGMA|COPY|INTO|EXPLAIN|ANALYZE|RECURSIVE|UNION|INTERSECT|EXCEPT|PG_SHADOW|PG_AUTHID|PG_ROLES|PG_USER|PG_HBA_FILE_RULES|PG_FILE_SETTINGS|PG_SETTINGS|SQLITE_MASTER|SQLITE_SCHEMA|SQLITE_TEMP_MASTER|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_\w+|PG_STAT_\w+|PG_ADVISORY_\w+|PG_TRY_ADVISORY_\w+|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_RELOAD_CONF|PG_ROTATE_LOGFILE|PG_CREATE_RESTORE_POINT|PG_SWITCH_WAL|PG_START_BACKUP|PG_STOP_BACKUP|PG_SLEEP|SLEEP|BENCHMARK|RANDOMBLOB|ZEROBLOB|GENERATE_SERIES|REPEAT|LPAD|RPAD|DBMS_LOCK|LOAD_EXTENSION|DBLINK|DBLINK_\w+|LO_IMPORT|LO_EXPORT|LO_UNLINK|LO_GET|LO_PUT|LO_FROM_BYTEA|LOAD_FILE|QUERY_TO_XML|XMLTABLE|FOR\s+UPDATE|FOR\s+SHARE)\b",
+    # Keywords that are always forbidden anywhere outside string/identifier quotes
+    ALWAYS_FORBIDDEN_KEYWORDS = re.compile(
+        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|ATTACH|DETACH|PRAGMA|COPY|INTO|RECURSIVE|UNION|INTERSECT|EXCEPT|PG_SHADOW|PG_AUTHID|PG_ROLES|PG_USER|PG_HBA_FILE_RULES|PG_FILE_SETTINGS|PG_SETTINGS|SQLITE_MASTER|SQLITE_SCHEMA|SQLITE_TEMP_MASTER|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_\w+|PG_STAT_\w+|PG_ADVISORY_\w+|PG_TRY_ADVISORY_\w+|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_RELOAD_CONF|PG_ROTATE_LOGFILE|PG_CREATE_RESTORE_POINT|PG_SWITCH_WAL|PG_START_BACKUP|PG_STOP_BACKUP|PG_SLEEP|SLEEP|BENCHMARK|RANDOMBLOB|ZEROBLOB|GENERATE_SERIES|REPEAT|LPAD|RPAD|DBMS_LOCK|LOAD_EXTENSION|DBLINK|DBLINK_\w+|LO_IMPORT|LO_EXPORT|LO_UNLINK|LO_GET|LO_PUT|LO_FROM_BYTEA|LOAD_FILE|QUERY_TO_XML|XMLTABLE|FOR\s+UPDATE|FOR\s+SHARE)\b",
         re.IGNORECASE,
     )
-    FROM_CLAUSE_PATTERN = re.compile(
-        r"\bFROM\s+(.*?)(?=\b(?:WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET|FETCH|WINDOW|JOIN|LEFT|RIGHT|INNER|OUTER|CROSS|FULL)\b|$)",
-        re.IGNORECASE | re.DOTALL,
+    # Statement-level keywords that can legitimately be unquoted column names (e.g. SELECT set, call FROM t)
+    STATEMENT_START_FORBIDDEN = re.compile(
+        r"^\s*(EXPLAIN|ANALYZE|SET|CALL|DO|LOAD|HANDLER|LOCK|UNLOCK|VACUUM|REINDEX|CLUSTER|REFRESH)\b",
+        re.IGNORECASE,
     )
-    JOIN_TABLE_PATTERN = re.compile(
-        r"\bJOIN\s+([A-Za-z_][A-Za-z0-9_.]*)",
+    FORBIDDEN_FUNC_CALLS = re.compile(
+        r"\b(SET_CONFIG)\s*\(",
         re.IGNORECASE,
     )
     CTE_NAME_PATTERN = re.compile(
         r"(?:\bWITH|,)\s*([A-Za-z_][A-Za-z0-9_]*)\s+AS\s*\(",
         re.IGNORECASE,
     )
+    TABLE_CLAUSE_PATTERN = re.compile(
+        r"\b(?:FROM|JOIN)\s+(.*?)(?=\b(?:WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET|FETCH|WINDOW|JOIN|LEFT|RIGHT|INNER|OUTER|CROSS|FULL|ON|USING|UNION|INTERSECT|EXCEPT)\b|[;()]|$)",
+        re.IGNORECASE | re.DOTALL,
+    )
+    SQL_STOP_WORDS = frozenset(
+        {
+            "select",
+            "where",
+            "group",
+            "having",
+            "order",
+            "limit",
+            "offset",
+            "fetch",
+            "window",
+            "join",
+            "left",
+            "right",
+            "inner",
+            "outer",
+            "cross",
+            "full",
+            "on",
+            "using",
+            "as",
+            "union",
+            "intersect",
+            "except",
+        }
+    )
 
     def __init__(
         self,
         sql_tool_name: str = "sql_query",
         allowed_tables: frozenset[str] | None = None,
+        allow_backslash_escapes: bool = False,
+        max_tables: int = 4,
     ) -> None:
         self._tool = sql_tool_name
         self._allowed_tables = (
@@ -768,9 +819,15 @@ class SqlReadOnlyGuard:
             if allowed_tables is not None
             else None
         )
+        self._allow_backslash = allow_backslash_escapes
+        self._max_tables = max_tables
 
     @classmethod
-    def _scrub_sql(cls, raw_query: str) -> tuple[str | None, str | None, str | None]:
+    def _scrub_sql(
+        cls,
+        raw_query: str,
+        allow_backslash: bool = False,
+    ) -> tuple[str | None, str | None, str | None]:
         """Devuelve (sql_sin_literales_ni_quoted_ids, sql_con_quoted_ids_desentrecomillados, error)."""
         if "/*!" in raw_query:
             return None, None, "FORBIDDEN_EXECUTABLE_SQL_COMMENT"
@@ -792,7 +849,10 @@ class SqlReadOnlyGuard:
                 closed = False
                 while i < n:
                     if raw_query[i] == "\\":
-                        return None, None, "FORBIDDEN_BACKSLASH_ESCAPE"
+                        if not allow_backslash:
+                            return None, None, "FORBIDDEN_BACKSLASH_ESCAPE"
+                        i += 2
+                        continue
                     if raw_query[i] == "'":
                         if i + 1 < n and raw_query[i + 1] == "'":
                             i += 2
@@ -861,27 +921,20 @@ class SqlReadOnlyGuard:
         return "".join(keyword_scan_out).strip(), "".join(table_scan_out).strip(), None
 
     @classmethod
-    def _extract_referenced_tables(cls, unquoted_sql: str) -> set[str]:
+    def _extract_referenced_tables(cls, unquoted_sql: str) -> list[str]:
         cte_names = {m.lower() for m in cls.CTE_NAME_PATTERN.findall(unquoted_sql)}
-        clause_re = re.compile(
-            r"\b(?:FROM|JOIN)\s+(.*?)(?=\b(?:WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET|FETCH|WINDOW|JOIN|LEFT|RIGHT|INNER|OUTER|CROSS|FULL|ON|USING|UNION|INTERSECT|EXCEPT)\b|[;()]|$)",
-            re.IGNORECASE | re.DOTALL,
-        )
-        stop = {
-            "select", "where", "group", "having", "order", "limit", "offset",
-            "fetch", "window", "join", "left", "right", "inner", "outer",
-            "cross", "full", "on", "using", "as", "union", "intersect", "except",
-        }
-        tables: set[str] = set()
-        for seg in clause_re.findall(unquoted_sql):
+        tables: list[str] = []
+        for seg in cls.TABLE_CLAUSE_PATTERN.findall(unquoted_sql):
             for item in seg.split(","):
                 tokens = item.strip().split()
                 if not tokens:
                     continue
                 first = tokens[0].strip()
-                if first.lower() not in stop and re.match(r"^[A-Za-z_][A-Za-z0-9_.]*$", first):
+                if first.lower() not in cls.SQL_STOP_WORDS and re.match(
+                    r"^[A-Za-z_][A-Za-z0-9_.]*$", first
+                ):
                     if first.split(".")[-1].lower() not in cte_names:
-                        tables.add(first)
+                        tables.append(first)
         return tables
 
     def check_plan(self, plan: AgentPlan) -> list[str]:
@@ -890,7 +943,9 @@ class SqlReadOnlyGuard:
             if step.tool_name != self._tool:
                 continue
             raw_query = str(step.arguments.get("query", ""))
-            scrubbed, unquoted_sql, lex_err = self._scrub_sql(raw_query)
+            scrubbed, unquoted_sql, lex_err = self._scrub_sql(
+                raw_query, allow_backslash=self._allow_backslash
+            )
             if lex_err is not None:
                 errors.append(f"STEP[{idx}] {lex_err}")
                 continue
@@ -906,7 +961,21 @@ class SqlReadOnlyGuard:
                 errors.append(f"STEP[{idx}] FORBIDDEN_MULTI_STATEMENT_SQL")
                 continue
 
-            keyword_match = self.FORBIDDEN_KEYWORDS.search(without_trailing)
+            stmt_match = self.STATEMENT_START_FORBIDDEN.match(without_trailing)
+            if stmt_match:
+                errors.append(
+                    f"STEP[{idx}] FORBIDDEN_SQL_OP: '{stmt_match.group(1).upper()}'"
+                )
+                continue
+
+            fn_match = self.FORBIDDEN_FUNC_CALLS.search(without_trailing)
+            if fn_match:
+                errors.append(
+                    f"STEP[{idx}] FORBIDDEN_SQL_OP: '{fn_match.group(1).upper()}'"
+                )
+                continue
+
+            keyword_match = self.ALWAYS_FORBIDDEN_KEYWORDS.search(without_trailing)
             if keyword_match:
                 errors.append(
                     f"STEP[{idx}] FORBIDDEN_SQL_OP: '{keyword_match.group(1).upper()}'"
@@ -920,8 +989,15 @@ class SqlReadOnlyGuard:
                 )
                 continue
 
+            referenced = self._extract_referenced_tables(unquoted_clean)
+            if len(referenced) > self._max_tables:
+                errors.append(
+                    f"STEP[{idx}] FORBIDDEN_EXCESSIVE_TABLE_JOINS: {len(referenced)} > {self._max_tables}"
+                )
+                continue
+
             if self._allowed_tables is not None:
-                for tbl in self._extract_referenced_tables(unquoted_clean):
+                for tbl in referenced:
                     base_tbl = tbl.split(".")[-1].lower()
                     if base_tbl not in self._allowed_tables:
                         errors.append(
