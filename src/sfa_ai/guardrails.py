@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Sequence
 from typing import Protocol
 from sfa.briah.contracts import ValidationResult
 from sfa_ai.models import AgentPlan, AgentState
@@ -254,42 +255,47 @@ class AstCodeSafetyGuard:
         return False
 
     @classmethod
-    def _is_sequence_expr(cls, node: ast.AST, seq_vars: set[str]) -> bool:
+    def _is_sequence_expr(cls, node: ast.AST, seq_vars: set[str], seq_funcs: set[str] | None = None) -> bool:
+        sf = seq_funcs or set()
         if isinstance(node, (ast.List, ast.Tuple, ast.ListComp)):
             return True
         if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
             return True
         if isinstance(node, ast.Name) and node.id in seq_vars:
             return True
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id in {"list", "tuple", "str", "range"}
-        ):
-            return True
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if node.func.id in {"list", "tuple", "str", "range"} or node.func.id in sf:
+                return True
         if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Mult, ast.Add)):
-            return cls._is_sequence_expr(node.left, seq_vars) or cls._is_sequence_expr(
-                node.right, seq_vars
-            )
+            return cls._is_sequence_expr(node.left, seq_vars, sf) or cls._is_sequence_expr(node.right, seq_vars, sf)
         return False
 
     def _collect_sequence_vars(self, tree: ast.AST) -> set[str]:
+        seq_funcs: set[str] = set()
         seq_vars: set[str] = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Assign):
-                if self._is_sequence_expr(node.value, seq_vars):
-                    for target in node.targets:
-                        if isinstance(target, ast.Name):
-                            seq_vars.add(target.id)
-            elif isinstance(node, ast.AnnAssign) and node.value is not None:
-                if (
-                    isinstance(node.target, ast.Name)
-                    and self._is_sequence_expr(node.value, seq_vars)
-                ):
+        fns = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        changed = True
+        while changed:
+            changed = False
+            for fn in fns:
+                if fn.name not in seq_funcs:
+                    for sub in ast.walk(fn):
+                        if isinstance(sub, ast.Return) and sub.value is not None and self._is_sequence_expr(sub.value, seq_vars, seq_funcs):
+                            seq_funcs.add(fn.name)
+                            changed = True
+                            break
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Assign) and self._is_sequence_expr(node.value, seq_vars, seq_funcs):
+                    for t in node.targets:
+                        if isinstance(t, ast.Name) and t.id not in seq_vars:
+                            seq_vars.add(t.id)
+                            changed = True
+                elif isinstance(node, ast.AnnAssign) and node.value is not None and isinstance(node.target, ast.Name) and self._is_sequence_expr(node.value, seq_vars, seq_funcs) and node.target.id not in seq_vars:
                     seq_vars.add(node.target.id)
-            elif isinstance(node, ast.NamedExpr):
-                if self._is_sequence_expr(node.value, seq_vars):
+                    changed = True
+                elif isinstance(node, ast.NamedExpr) and self._is_sequence_expr(node.value, seq_vars, seq_funcs) and node.target.id not in seq_vars:
                     seq_vars.add(node.target.id)
+                    changed = True
         return seq_vars
 
     def _check_loop_and_recursion(self, tree: ast.AST, step_idx: int) -> list[str]:
@@ -359,6 +365,37 @@ class AstCodeSafetyGuard:
                         f"STEP[{step_idx}] FORBIDDEN_IN_LOOP_COLLECTION_GROWTH: '{recv_id}.{mname}'"
                     )
 
+        def check_loop_dataflow_cycles(body_nodes: Sequence[ast.AST], loop_targets: frozenset[str]) -> None:
+            deps: dict[str, set[str]] = {}
+            for stmt in body_nodes:
+                for node in ast.walk(stmt):
+                    if isinstance(node, ast.NamedExpr):
+                        deps.setdefault(node.target.id, set()).update(s.id for s in ast.walk(node.value) if isinstance(s, ast.Name))
+                    elif isinstance(node, ast.Assign):
+                        rhs = {s.id for s in ast.walk(node.value) if isinstance(s, ast.Name)}
+                        for t in node.targets:
+                            if isinstance(t, ast.Name):
+                                deps.setdefault(t.id, set()).update(rhs)
+                    elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and node.func.attr in {"append", "insert", "extend", "update"}:
+                        for arg in node.args:
+                            deps.setdefault(node.func.value.id, set()).update(s.id for s in ast.walk(arg) if isinstance(s, ast.Name))
+            color: dict[str, int] = {}
+            def dfs_var(v: str, path: list[str]) -> None:
+                color[v] = 1
+                for nxt in deps.get(v, ()):
+                    if nxt in loop_targets:
+                        continue
+                    if color.get(nxt, 0) == 1:
+                        cyc = path[(path.index(nxt) if nxt in path else 0):] + [nxt]
+                        if len(cyc) >= 3:
+                            violations.append(f"STEP[{step_idx}] FORBIDDEN_IN_LOOP_DATAFLOW_CYCLE: '{' -> '.join(cyc)}'")
+                    elif color.get(nxt, 0) == 0:
+                        dfs_var(nxt, path + [nxt])
+                color[v] = 2
+            for var in list(deps.keys()):
+                if color.get(var, 0) == 0:
+                    dfs_var(var, [var])
+
         def _extract_target_names(target: ast.AST) -> frozenset[str]:
             return frozenset(
                 n.id for n in ast.walk(target) if isinstance(n, ast.Name)
@@ -403,6 +440,7 @@ class AstCodeSafetyGuard:
                     )
                 check_iter_bounds(node.iter, next_depth)
                 next_targets = loop_targets | _extract_target_names(node.target)
+                check_loop_dataflow_cycles(node.body, next_targets)
                 for child in ast.iter_child_nodes(node):
                     visit(child, next_depth, current_fn, next_targets)
                 return
@@ -423,12 +461,15 @@ class AstCodeSafetyGuard:
                     visit(child, next_depth, current_fn, next_targets)
                 return
 
-            if (
-                current_fn is not None
-                and isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-            ):
-                call_graph.setdefault(current_fn, set()).add(node.func.id)
+            if current_fn is not None and isinstance(node, ast.Call):
+                if isinstance(node.func, ast.Name):
+                    call_graph.setdefault(current_fn, set()).add(node.func.id)
+                for arg in node.args:
+                    if isinstance(arg, ast.Name):
+                        call_graph.setdefault(current_fn, set()).add(arg.id)
+                for kw in node.keywords:
+                    if isinstance(kw.value, ast.Name):
+                        call_graph.setdefault(current_fn, set()).add(kw.value.id)
 
             for child in ast.iter_child_nodes(node):
                 visit(child, loop_depth, current_fn, loop_targets)
@@ -806,10 +847,29 @@ class SqlReadOnlyGuard:
         }
     )
 
+    DEFAULT_ALLOWED_FUNCTIONS: frozenset[str] = frozenset({
+        "abs", "avg", "cast", "ceil", "ceiling", "char_length", "character_length",
+        "coalesce", "concat", "count", "current_date", "current_timestamp", "date",
+        "date_part", "date_trunc", "dense_rank", "extract", "first_value", "floor",
+        "greatest", "ifnull", "iif", "json_extract", "json_extract_path_text",
+        "lag", "last_value", "lead", "least", "length", "lower", "ltrim", "max",
+        "min", "mod", "now", "nullif", "nvl", "power", "rank", "replace", "round",
+        "row_number", "rtrim", "sqrt", "strftime", "substr", "substring", "sum",
+        "trim", "upper",
+    })
+    NON_FUNCTION_PARENS: frozenset[str] = frozenset({
+        "and", "as", "between", "case", "else", "exists", "filter", "from",
+        "having", "in", "inner", "is", "join", "left", "not", "on", "or",
+        "over", "right", "select", "then", "using", "values", "when", "where",
+        "with", "within",
+    })
+    FUNC_CALL_PATTERN = re.compile(r"\b([A-Za-z_][A-Za-z0-9_.]*)\s*\(")
+
     def __init__(
         self,
         sql_tool_name: str = "sql_query",
         allowed_tables: frozenset[str] | None = None,
+        allowed_functions: frozenset[str] | None = None,
         allow_backslash_escapes: bool = False,
         max_tables: int = 4,
     ) -> None:
@@ -818,6 +878,11 @@ class SqlReadOnlyGuard:
             frozenset(t.lower() for t in allowed_tables)
             if allowed_tables is not None
             else None
+        )
+        self._allowed_functions = (
+            frozenset(f.lower() for f in allowed_functions)
+            if allowed_functions is not None
+            else self.DEFAULT_ALLOWED_FUNCTIONS
         )
         self._allow_backslash = allow_backslash_escapes
         self._max_tables = max_tables
@@ -865,15 +930,16 @@ class SqlReadOnlyGuard:
                     return None, None, "UNCLOSED_SQL_STRING_LITERAL"
                 continue
 
-            if ch == '"':
+            if ch in {'"', '`', '['}:
+                end_ch = ']' if ch == '[' else ch
                 keyword_scan_out.append('""')
                 i += 1
                 ident_chars: list[str] = []
                 closed = False
                 while i < n:
-                    if raw_query[i] == '"':
-                        if i + 1 < n and raw_query[i + 1] == '"':
-                            ident_chars.append('"')
+                    if raw_query[i] == end_ch:
+                        if end_ch != ']' and i + 1 < n and raw_query[i + 1] == end_ch:
+                            ident_chars.append(end_ch)
                             i += 2
                             continue
                         i += 1
@@ -884,7 +950,7 @@ class SqlReadOnlyGuard:
                 if not closed:
                     return None, None, "UNCLOSED_SQL_QUOTED_IDENTIFIER"
                 unquoted = "".join(ident_chars).strip()
-                if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", unquoted):
+                if not re.match(r"^[A-Za-z_][A-Za-z0-9_.]*$", unquoted):
                     return None, None, "FORBIDDEN_COMPLEX_QUOTED_IDENTIFIER"
                 table_scan_out.append(unquoted)
                 continue
@@ -987,6 +1053,19 @@ class SqlReadOnlyGuard:
                 errors.append(
                     f"STEP[{idx}] FORBIDDEN_SQL_OP: '{first_token}'"
                 )
+                continue
+
+            cte_names = {m.lower() for m in self.CTE_NAME_PATTERN.findall(unquoted_clean)}
+            fn_rejected = False
+            for fn_tok in self.FUNC_CALL_PATTERN.findall(without_trailing):
+                base_fn = fn_tok.split(".")[-1].lower()
+                if base_fn in self.NON_FUNCTION_PARENS or base_fn in cte_names:
+                    continue
+                if base_fn not in self._allowed_functions:
+                    errors.append(f"STEP[{idx}] FORBIDDEN_SQL_OP: '{fn_tok.upper()}' (function not in allowlist)")
+                    fn_rejected = True
+                    break
+            if fn_rejected:
                 continue
 
             referenced = self._extract_referenced_tables(unquoted_clean)

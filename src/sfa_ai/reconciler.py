@@ -141,25 +141,22 @@ class SwarmOrchestrator:
 
         return _strip
 
-    def execute_goal(self, goal: str, daat_context: dict[str, object] | None = None) -> bool:
-        outcome = self._engine.dispatch_outcome(goal, daat_context=daat_context)
-        if not outcome.accepted or outcome.state.pending_plan is None:
-            return False
-
-        approved_plan = outcome.state.pending_plan
-        if self._maljut is not None:
+    def _materialize_candidate(self, committed_state: AgentState) -> None:
+        if self._maljut is not None and committed_state.pending_plan is not None:
             try:
-                self._maljut.materialize(approved_plan)
+                self._maljut.materialize(committed_state.pending_plan)
             except BaseException:
-                with self._maljut_lock:
-                    self._engine.abort_unmaterialized_commit(
-                        outcome.state,
-                        reconcile_concurrent=self._retract_plan_by_id(approved_plan.plan_id),
-                    )
-                    if self._compensate is not None:
-                        self._compensate.materialize(approved_plan)
+                if self._compensate is not None:
+                    self._compensate.materialize(committed_state.pending_plan)
                 raise
-        return True
+
+    def execute_goal(self, goal: str, daat_context: dict[str, object] | None = None) -> bool:
+        outcome = self._engine.dispatch_outcome(
+            goal,
+            daat_context=daat_context,
+            external_materialize=self._materialize_candidate if self._maljut is not None else None,
+        )
+        return outcome.accepted and outcome.state.pending_plan is not None
 
     async def execute_goal_async(
         self,
@@ -184,21 +181,15 @@ class SwarmOrchestrator:
                 if not observations
                 else f"{goal}\nOBSERVACIONES_PREVIAS:\n" + "\n".join(observations)
             )
-            outcome = self._engine.dispatch_outcome(turn_goal, daat_context=daat_context)
+            outcome = self._engine.dispatch_outcome(
+                turn_goal,
+                daat_context=daat_context,
+                external_materialize=(self._materialize_candidate if self._maljut is not None else None),
+            )
             if not outcome.accepted or outcome.state.pending_plan is None:
                 return False, tuple(observations)
 
             plan = outcome.state.pending_plan
-            if self._maljut is not None:
-                try:
-                    self._maljut.materialize(plan)
-                except BaseException:
-                    with self._maljut_lock:
-                        self._engine.abort_unmaterialized_commit(
-                            outcome.state,
-                            reconcile_concurrent=self._retract_plan_by_id(plan.plan_id),
-                        )
-                    raise
 
             for step in plan.steps:
                 obs = tool_executor(step)

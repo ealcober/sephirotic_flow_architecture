@@ -2,10 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import contextlib
+import os
+import sys
+import tempfile
 import threading
 import weakref
+from collections.abc import Iterator
 from contextvars import ContextVar
 from multiprocessing.shared_memory import SharedMemory
+from pathlib import Path
 from typing import Callable, Generic, Literal, TypeVar, overload
 from sfa.atziluth.axioms import NODES_PER_TREE, SephirotNode, validate_topology_axioms
 from sfa.briah.contracts import (
@@ -14,6 +20,11 @@ from sfa.briah.contracts import (
     ShinReconciler,
     ValidationResult,
 )
+
+if sys.platform == "win32":  # pragma: no cover
+    import msvcrt
+else:
+    import fcntl
 
 S = TypeVar("S")
 I = TypeVar("I")
@@ -82,9 +93,25 @@ class ZeroGCBuffer:
         ] = {}
         self._slices: list[memoryview[int] | memoryview[float]] = []
         self._closed = False
-        self._finalizer = weakref.finalize(
-            self, _cleanup_shm, self._shm, self._owns_segment
-        )
+        self._ipc_lock_path = Path(tempfile.gettempdir()) / f"sfa_shm_{self._shm.name}.lock"
+        self._finalizer = weakref.finalize(self, _cleanup_shm, self._shm, self._owns_segment)
+
+    @contextlib.contextmanager
+    def ipc_lock(self) -> Iterator[None]:
+        with self._ipc_lock_path.open("a+b") as fh:
+            if sys.platform == "win32":  # pragma: no cover
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                if sys.platform == "win32":  # pragma: no cover
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
     @property
     def name(self) -> str:
@@ -208,6 +235,7 @@ class SephiroticEngine(Generic[S, I]):
         before_commit: Callable[[S], None] | None = None,
         on_undo: Callable[[S], None] | None = None,
         rota_codec: RotaPath[S, str] | None = None,
+        verify_rota: bool = True,
         merge_on_conflict: Callable[[S, S, I], S | None] | None = None,
         keter_dispatch: Callable[[I], I] | None = None,
         jojma_ingest: Callable[[I], I] | None = None,
@@ -225,6 +253,7 @@ class SephiroticEngine(Generic[S, I]):
         self._tiferet_state: S = initial_state
         self._version: int = 0
         self._rota_codec = rota_codec
+        self._verify_rota = verify_rota
         self._hod_history: collections.deque[S | str] = collections.deque(maxlen=max_history)
         self._redo_history: collections.deque[S | str] = collections.deque(maxlen=max_history)
         self._lock = threading.RLock()
@@ -254,7 +283,10 @@ class SephiroticEngine(Generic[S, I]):
 
     def _encode_snapshot(self, state: S) -> S | str:
         if self._rota_codec is not None:
-            return self._rota_codec.forward(state)
+            enc = self._rota_codec.forward(state)
+            if self._verify_rota and self._rota_codec.backward(enc) != state:
+                raise ValueError("RotaPath invariant violated: backward(forward(state)) != state.")
+            return enc
         return state
 
     def _decode_snapshot(self, entry: S | str) -> S:
@@ -299,6 +331,7 @@ class SephiroticEngine(Generic[S, I]):
         self,
         intent: I,
         daat_context: dict[str, object] | None = None,
+        external_materialize: Callable[[S], None] | None = None,
     ) -> DispatchOutcome[S]:
         token = DAAT_ABYSS_BUS.set(daat_context if daat_context is not None else {})
         try:
@@ -357,6 +390,8 @@ class SephiroticEngine(Generic[S, I]):
                     # I/O de persistencia previa fuera de _lock para no congelar lecturas
                     if self._before_commit is not None:
                         self._before_commit(committed)
+                    if external_materialize is not None:
+                        external_materialize(committed)
 
                     with self._lock:
                         self._hod_history.append(self._encode_snapshot(self._tiferet_state))

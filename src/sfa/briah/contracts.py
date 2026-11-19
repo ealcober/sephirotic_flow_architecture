@@ -1,4 +1,5 @@
 from __future__ import annotations
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Generic, Literal, Protocol, TypeVar
 from sfa.atziluth.axioms import SephirotNode
@@ -9,7 +10,6 @@ O = TypeVar("O")
 
 
 class RotaPath(Protocol, Generic[I, O]):
-    """Canal bidireccional con transformacion directa e inversa (Protocolo ROTA)."""
     @property
     def path_id(self) -> int: ...
     @property
@@ -21,12 +21,16 @@ class RotaPath(Protocol, Generic[I, O]):
 
 
 def verify_rota_roundtrip(path: RotaPath[I, O], sample: I) -> bool:
-    """Verifica la propiedad algebraica de ida y vuelta: backward(forward(x)) == x."""
-    return bool(path.backward(path.forward(sample)) == sample)
+    enc = path.forward(sample)
+    dec = path.backward(enc)
+    return bool(dec == sample and path.forward(dec) == enc)
+
+
+def verify_rota_laws(path: RotaPath[I, O], samples: Sequence[I]) -> bool:
+    return all(verify_rota_roundtrip(path, x) for x in samples)
 
 
 class ShinReconciler(Protocol, Generic[S]):
-    """Operador Shin en Daat: asimilacion de errores de validacion en ciclo acotado."""
     def assimilate_entropy(self, candidate: S, errors: list[str], attempt: int) -> S: ...
 
 
@@ -41,7 +45,6 @@ DispatchStatus = Literal["committed", "rejected", "cas_conflict"]
 
 @dataclass(frozen=True, slots=True)
 class DispatchOutcome(Generic[S]):
-    """Resultado detallado de un ciclo de despacho en SephiroticEngine."""
     accepted: bool
     status: DispatchStatus
     state: S

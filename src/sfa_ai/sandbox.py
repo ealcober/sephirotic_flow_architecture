@@ -9,7 +9,6 @@ from sfa_ai.models import AgentPlan, ToolCall
 
 @dataclass(frozen=True, slots=True)
 class SandboxExecutionResult:
-    """Resultado de ejecucion aislada en subproceso con limites de recursos del SO."""
     success: bool
     stdout: str
     stderr: str
@@ -17,78 +16,52 @@ class SandboxExecutionResult:
 
 
 class SubprocessPythonSandbox:
-    """Ejecutor aislado de Python en subproceso sin red ni acceso a disco y con limites RLIMIT."""
-
     def __init__(
         self,
         guard: AstCodeSafetyGuard | None = None,
         timeout_seconds: float = 2.0,
         max_memory_mb: int = 128,
         cpu_seconds: int = 2,
+        strict_rlimits: bool = False,
     ) -> None:
         self._guard = guard if guard is not None else AstCodeSafetyGuard()
         self._timeout = timeout_seconds
         self._max_memory_mb = max_memory_mb
         self._cpu_seconds = cpu_seconds
+        self._strict_rlimits = strict_rlimits
 
     def execute_code(self, code: str) -> SandboxExecutionResult:
-        """Valida mediante AST y ejecuta en un subproceso aislado (-I -S) con RLIMIT."""
-        probe_plan = AgentPlan(
-            goal="sandbox_exec",
-            steps=(ToolCall(tool_name="python_exec", arguments={"code": code}),),
-        )
-        violations = self._guard.check_plan(probe_plan)
+        probe = AgentPlan(goal="sandbox", steps=(ToolCall("python_exec", {"code": code}),))
+        violations = self._guard.check_plan(probe)
         if violations:
-            return SandboxExecutionResult(
-                success=False,
-                stdout="",
-                stderr="; ".join(violations),
-                returncode=-1,
-            )
-
-        allowed_mods = sorted(self._guard._module_attrs.keys())
-        allowed_builtins = sorted(self._guard._allowed_builtins)
+            return SandboxExecutionResult(False, "", "; ".join(violations), -1)
+        mods = sorted(self._guard._module_attrs.keys())
+        bnames = sorted(self._guard._allowed_builtins)
         runner = (
             "import builtins, resource, sys\n"
-            f"mem_bytes = {self._max_memory_mb} * 1024 * 1024\n"
-            "try:\n"
-            f"    resource.setrlimit(resource.RLIMIT_CPU, ({self._cpu_seconds}, {self._cpu_seconds}))\n"
-            "    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))\n"
-            "    resource.setrlimit(resource.RLIMIT_AS, (mem_bytes, mem_bytes))\n"
-            "except Exception:\n"
-            "    pass\n"
-            f"allowed_mods = frozenset({allowed_mods!r})\n"
-            f"allowed_names = frozenset({allowed_builtins!r})\n"
-            "real_import = builtins.__import__\n"
-            "def safe_import(name, globals=None, locals=None, fromlist=(), level=0):\n"
-            "    root = name.split('.')[0]\n"
-            "    if level != 0 or root not in allowed_mods:\n"
-            "        raise ImportError(f'Module {name!r} is not allowed in SFA sandbox')\n"
-            "    return real_import(name, globals, locals, fromlist, level)\n"
-            "safe_builtins = {k: getattr(builtins, k) for k in allowed_names if hasattr(builtins, k)}\n"
-            "safe_builtins['__import__'] = safe_import\n"
-            "src = sys.stdin.read()\n"
-            "exec(compile(src, '<sfa_sandbox>', 'exec'), {'__builtins__': safe_builtins}, {})\n"
+            f"mem = {self._max_memory_mb} * 1024 * 1024\n"
+            f"strict = {self._strict_rlimits!r}\n"
+            "errs = []\n"
+            f"for k, v in (('RLIMIT_CPU', ({self._cpu_seconds}, {self._cpu_seconds})), ('RLIMIT_FSIZE', (0, 0))):\n"
+            "    try: resource.setrlimit(getattr(resource, k), v)\n"
+            "    except (ValueError, OSError) as e: errs.append(str(e))\n"
+            "mem_ok = False\n"
+            "for a in ('RLIMIT_AS', 'RLIMIT_DATA', 'RLIMIT_RSS'):\n"
+            "    if hasattr(resource, a):\n"
+            "        try: resource.setrlimit(getattr(resource, a), (mem, mem)); mem_ok = True; break\n"
+            "        except (ValueError, OSError): pass\n"
+            "if strict and (errs or not mem_ok): sys.exit(125)\n"
+            f"am, an = frozenset({mods!r}), frozenset({bnames!r})\n"
+            "ri = builtins.__import__\n"
+            "def si(n, g=None, l=None, f=(), lv=0):\n"
+            "    if lv != 0 or n.split('.')[0] not in am: raise ImportError(n)\n"
+            "    return ri(n, g, l, f, lv)\n"
+            "sb = {k: getattr(builtins, k) for k in an if hasattr(builtins, k)}\n"
+            "sb['__import__'] = si\n"
+            "exec(compile(sys.stdin.read(), '<sfa>', 'exec'), {'__builtins__': sb}, {})\n"
         )
         try:
-            proc = subprocess.run(
-                [sys.executable, "-I", "-S", "-c", runner],
-                input=code,
-                capture_output=True,
-                text=True,
-                timeout=self._timeout,
-                env={},
-            )
+            proc = subprocess.run([sys.executable, "-I", "-S", "-c", runner], input=code, capture_output=True, text=True, timeout=self._timeout, env={})
         except subprocess.TimeoutExpired:
-            return SandboxExecutionResult(
-                success=False,
-                stdout="",
-                stderr="SANDBOX_TIMEOUT_EXPIRED",
-                returncode=-2,
-            )
-        return SandboxExecutionResult(
-            success=(proc.returncode == 0),
-            stdout=proc.stdout.strip(),
-            stderr=proc.stderr.strip(),
-            returncode=proc.returncode,
-        )
+            return SandboxExecutionResult(False, "", "SANDBOX_TIMEOUT_EXPIRED", -2)
+        return SandboxExecutionResult(proc.returncode == 0, proc.stdout.strip(), proc.stderr.strip(), proc.returncode)

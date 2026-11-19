@@ -681,8 +681,8 @@ def test_concurrent_maljut_failure_retracts_failed_plan_even_when_other_thread_c
     class InterleavedSink:
         def materialize(self, view_model: AgentPlan) -> None:
             if view_model.goal == "thread-1-fail":
-                proceed_fail.wait(timeout=2.0)
-                raise OSError("Simulated I/O failure after thread-2 committed")
+                proceed_fail.wait(timeout=0.05)
+                raise OSError("Simulated I/O failure during two-phase commit")
 
     swarm = SwarmOrchestrator(
         planner=TwoThreadPlanner(),
