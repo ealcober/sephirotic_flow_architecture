@@ -1,6 +1,7 @@
+from __future__ import annotations
+
 import collections
 import threading
-from __future__ import annotations
 from contextvars import ContextVar
 from multiprocessing.shared_memory import SharedMemory
 from typing import Callable, Generic, TypeVar
@@ -25,7 +26,10 @@ def get_daat_context() -> dict[str, object]:
 
 
 class ZeroGCBuffer:
-    """Superposicion fractal de 10 nodos por nivel sobre memoria contigua."""
+    """Superposicion de 10 nodos por nivel sobre memoria contigua sin asignaciones en heap."""
+
+    NODES_PER_TREE: int = NODES_PER_TREE
+
     def __init__(self, byte_size: int, name: str | None = None) -> None:
         if byte_size <= 0:
             raise ValueError("byte_size debe ser mayor que cero.")
@@ -45,7 +49,7 @@ class ZeroGCBuffer:
             raise ValueError("stride debe ser mayor que cero.")
         offset = (level * self.NODES_PER_TREE + int(node)) * stride
         if offset + stride > self._shm.size:
-            raise ValueError("La vista solicitada excede el tamaño del buffer.")
+            raise ValueError("La vista solicitada excede el tamano del buffer.")
         subview = self.view[offset : offset + stride]
         self._slices.append(subview)
         return subview
@@ -63,7 +67,8 @@ class ZeroGCBuffer:
 
 
 class SephiroticEngine(Generic[S, I]):
-    """Motor Sefirotico Determinista con convergencia en Tiferet."""
+    """Motor Sefirotico Determinista con convergencia acotada y thread-safe en Tiferet."""
+
     def __init__(
         self,
         initial_state: S,
@@ -71,9 +76,12 @@ class SephiroticEngine(Generic[S, I]):
         guevura_validate: Callable[[S, S], ValidationResult],
         shin_reconciler: ShinReconciler[S] | None = None,
         max_reconciliation_steps: int = 3,
+        max_history: int = 1000,
     ) -> None:
+        if max_history <= 0:
+            raise ValueError("max_history debe ser mayor que cero.")
         self._tiferet_state: S = initial_state
-        self._hod_history: collections.deque[S] = collections.deque(maxlen=1000)
+        self._hod_history: collections.deque[S] = collections.deque(maxlen=max_history)
         self._lock = threading.RLock()
         self._jesed = jesed_mutate
         self._guevura = guevura_validate
@@ -88,7 +96,7 @@ class SephiroticEngine(Generic[S, I]):
     def dispatch(self, intent: I, daat_context: dict[str, object] | None = None) -> bool:
         token = DAAT_ABYSS_BUS.set(daat_context if daat_context is not None else {})
         try:
-            with self._lock:  # Proteger transicion atomica
+            with self._lock:
                 candidate = self._jesed(self._tiferet_state, intent)
                 for attempt in range(1, self._max_steps + 1):
                     verdict = self._guevura(candidate, self._tiferet_state)
@@ -107,10 +115,11 @@ class SephiroticEngine(Generic[S, I]):
             DAAT_ABYSS_BUS.reset(token)
 
     def undo(self) -> bool:
-        if not self._hod_history:
-            return False
-        self._tiferet_state = self._hod_history.pop()
-        return True
+        with self._lock:
+            if not self._hod_history:
+                return False
+            self._tiferet_state = self._hod_history.pop()
+            return True
 
 
 __all__ = [

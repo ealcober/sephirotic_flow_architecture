@@ -1,4 +1,5 @@
 from __future__ import annotations
+
 import ast
 import re
 from typing import Protocol
@@ -26,56 +27,46 @@ class ToolAllowlistGuard:
         return errors
 
 
-    class AstCodeSafetyGuard:
-        # Cambio a allowlist: solo paquetes puros
-        ALLOWED_MODULES = frozenset({"math", "datetime", "json", "re", "statistics", "decimal", "itertools"})
-        
-        def __init__(self, code_tool_name: str = "python_exec") -> None:
-            self._tool = code_tool_name
+class AstCodeSafetyGuard:
+    """Analizador AST basado en lista blanca estricta para ejecucion de Python."""
 
-        def check_plan(self, plan: AgentPlan) -> list[str]:
-            errors: list[str] = []
-            for idx, step in enumerate(plan.steps):
-                if step.tool_name != self._tool:
-                    continue
-                try:
-                    tree = ast.parse(step.arguments.get("code", ""))
-                except SyntaxError as exc:
-                    errors.append(f"STEP[{idx}] AST_SYNTAX_ERROR: {exc.msg}")
-                    continue
-                for node in ast.walk(tree):
-                    # 1. Bloquear importaciones fuera de allowlist
-                    if isinstance(node, (ast.Import, ast.ImportFrom)):
-                        for alias in node.names:
-                            base = alias.name.split(".")[0]
-                            if base not in self.ALLOWED_MODULES:
-                                errors.append(f"STEP[{idx}] FORBIDDEN_IMPORT: '{base}'")
-                    # 2. Bloquear atributos dunder (__class__, __subclasses__)
-                    elif isinstance(node, ast.Attribute):
-                        if node.attr.startswith("__"):
-                            errors.append(f"STEP[{idx}] FORBIDDEN_DUNDER_ATTR: '{node.attr}'")
-            return errors
+    ALLOWED_MODULES = frozenset(
+        {"math", "datetime", "json", "re", "statistics", "decimal", "itertools"}
+    )
+    FORBIDDEN_CALLS = frozenset(
+        {
+            "eval",
+            "exec",
+            "__import__",
+            "open",
+            "compile",
+            "getattr",
+            "setattr",
+            "delattr",
+            "globals",
+            "locals",
+            "vars",
+        }
+    )
 
-    class SqlReadOnlyGuard:
-        # Cambio a allowlist (inicio estricto de sentencia)
-        ALLOWED_PREFIX = re.compile(r"^\s*(SELECT|WITH|EXPLAIN)\b", re.IGNORECASE)
-        
-        def __init__(self, sql_tool_name: str = "sql_query") -> None:
-            self._tool = sql_tool_name
+    def __init__(
+        self,
+        code_tool_name: str = "python_exec",
+        allowed_modules: frozenset[str] | None = None,
+    ) -> None:
+        self._tool = code_tool_name
+        self._allowed_modules = (
+            allowed_modules if allowed_modules is not None else self.ALLOWED_MODULES
+        )
 
-        def check_plan(self, plan: AgentPlan) -> list[str]:
-            errors: list[str] = []
-            for idx, step in enumerate(plan.steps):
-                if step.tool_name != self._tool:
-                    continue
-                query = step.arguments.get("query", "").strip()
-                # 1. Prohibir encadenamiento (;)
-                if ";" in query and not query.endswith(";"):
-                    errors.append(f"STEP[{idx}] MULTIPLE_STATEMENTS_DETECTED")
-                # 2. Exigir SELECT/WITH
-                elif not self.ALLOWED_PREFIX.match(query):
-                    errors.append(f"STEP[{idx}] MUTATING_SQL_OP_DETECTED")
-            return errors
+    def check_plan(self, plan: AgentPlan) -> list[str]:
+        errors: list[str] = []
+        for idx, step in enumerate(plan.steps):
+            if step.tool_name != self._tool:
+                continue
+            code = step.arguments.get("code", "")
+            errors.extend(self._inspect_ast(code, idx))
+        return errors
 
     def _inspect_ast(self, code: str, step_idx: int) -> list[str]:
         try:
@@ -88,15 +79,23 @@ class ToolAllowlistGuard:
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     root_mod = alias.name.split(".")[0]
-                    if root_mod in self.FORBIDDEN_MODULES:
+                    if root_mod not in self._allowed_modules:
                         violations.append(
                             f"STEP[{step_idx}] FORBIDDEN_IMPORT: '{root_mod}'"
                         )
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                root_mod = node.module.split(".")[0]
-                if root_mod in self.FORBIDDEN_MODULES:
+            elif isinstance(node, ast.ImportFrom):
+                if node.module is None:
+                    violations.append(f"STEP[{step_idx}] FORBIDDEN_RELATIVE_IMPORT")
+                else:
+                    root_mod = node.module.split(".")[0]
+                    if root_mod not in self._allowed_modules:
+                        violations.append(
+                            f"STEP[{step_idx}] FORBIDDEN_IMPORT: '{root_mod}'"
+                        )
+            elif isinstance(node, ast.Attribute):
+                if node.attr.startswith("__"):
                     violations.append(
-                        f"STEP[{step_idx}] FORBIDDEN_IMPORT: '{root_mod}'"
+                        f"STEP[{step_idx}] FORBIDDEN_DUNDER_ATTR: '{node.attr}'"
                     )
             elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                 if node.func.id in self.FORBIDDEN_CALLS:
@@ -107,11 +106,14 @@ class ToolAllowlistGuard:
 
 
 class SqlReadOnlyGuard:
-    """Impide sentencias SQL destructivas o de escritura (DDL/DML)."""
-    FORBIDDEN_PATTERN = re.compile(
-        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE)\b",
+    """Exige consultas SQL de solo lectura (SELECT/WITH/EXPLAIN) sin encadenamiento."""
+
+    ALLOWED_PREFIX = re.compile(r"^\s*(SELECT|WITH|EXPLAIN)\b", re.IGNORECASE)
+    FORBIDDEN_KEYWORDS = re.compile(
+        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|ATTACH|DETACH|PRAGMA|COPY)\b",
         re.IGNORECASE,
     )
+    COMMENT_PATTERN = re.compile(r"--.*?$|/\*.*?\*/", re.MULTILINE | re.DOTALL)
 
     def __init__(self, sql_tool_name: str = "sql_query") -> None:
         self._tool = sql_tool_name
@@ -121,11 +123,28 @@ class SqlReadOnlyGuard:
         for idx, step in enumerate(plan.steps):
             if step.tool_name != self._tool:
                 continue
-            query = step.arguments.get("query", "")
-            match = self.FORBIDDEN_PATTERN.search(query)
-            if match:
+            raw_query = step.arguments.get("query", "")
+            cleaned = self.COMMENT_PATTERN.sub(" ", raw_query).strip()
+            if not cleaned:
+                errors.append(f"STEP[{idx}] EMPTY_SQL_QUERY")
+                continue
+
+            without_trailing = cleaned[:-1].strip() if cleaned.endswith(";") else cleaned
+            if ";" in without_trailing:
+                errors.append(f"STEP[{idx}] FORBIDDEN_MULTI_STATEMENT_SQL")
+                continue
+
+            keyword_match = self.FORBIDDEN_KEYWORDS.search(without_trailing)
+            if keyword_match:
                 errors.append(
-                    f"STEP[{idx}] FORBIDDEN_SQL_OP: '{match.group(1).upper()}'"
+                    f"STEP[{idx}] FORBIDDEN_SQL_OP: '{keyword_match.group(1).upper()}'"
+                )
+                continue
+
+            if not self.ALLOWED_PREFIX.match(without_trailing):
+                first_token = without_trailing.split(None, 1)[0].upper()
+                errors.append(
+                    f"STEP[{idx}] FORBIDDEN_SQL_OP: '{first_token}'"
                 )
         return errors
 

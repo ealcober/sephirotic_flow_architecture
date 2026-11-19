@@ -101,3 +101,31 @@ def test_bounded_termination_prevents_infinite_loops() -> None:
     assert swarm.execute_goal("Eliminar sistema") is False
     assert swarm.state.pending_plan is None
     assert len(sink.executed_plans) == 0
+
+
+def test_hardened_guards_block_bypass_vectors_and_record_approved_plans() -> None:
+    guard = _build_guard()
+
+    bypass_plan = AgentPlan(
+        goal="Bypass check",
+        steps=(
+            ToolCall("python_exec", {"code": "import importlib\nimportlib.import_module('os')"}),
+            ToolCall("python_exec", {"code": "().__class__.__base__.__subclasses__()"}),
+            ToolCall("sql_query", {"query": "SELECT 1; DROP TABLE users;"}),
+            ToolCall("sql_query", {"query": "/* comment */ PRAGMA user_version = 1"}),
+        ),
+    )
+    verdict = guard.validate(AgentState(pending_plan=bypass_plan), AgentState())
+    assert verdict.valid is False
+    assert any("FORBIDDEN_IMPORT: 'importlib'" in err for err in verdict.errors)
+    assert any("FORBIDDEN_DUNDER_ATTR: '__subclasses__'" in err for err in verdict.errors)
+    assert any("FORBIDDEN_MULTI_STATEMENT_SQL" in err for err in verdict.errors)
+    assert any("FORBIDDEN_SQL_OP: 'PRAGMA'" in err for err in verdict.errors)
+
+    swarm = SwarmOrchestrator(
+        planner=SelfCorrectingMockLLM(),
+        guard=guard,
+        max_reflection_steps=3,
+    )
+    assert swarm.execute_goal("Auditar usuarios activos") is True
+    assert len(swarm.state.approved_plans) == 1

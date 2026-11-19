@@ -1,4 +1,6 @@
 from __future__ import annotations
+
+from dataclasses import replace
 from sfa.assiah.sinks import MaljutSink
 from sfa.yetzirah.engine import SephiroticEngine, get_daat_context
 from sfa_ai.guardrails import CompositeGuevuraGuard
@@ -82,21 +84,14 @@ class SwarmOrchestrator:
         accepted = self._engine.dispatch(goal, daat_context=daat_context)
         if not accepted or self._engine.state.pending_plan is None:
             return False
-            
-        # Registrar plan aprobado en el estado
+
         approved_plan = self._engine.state.pending_plan
-        new_approved_list = self._engine.state.approved_plans + (approved_plan,)
-        
-        # Inyectar sin mutar (simulando setter o pasando el estado reconstruido si es inmutable)
-        # Ojo: si AgentState es @dataclass(frozen=True), debes usar replace.
-        # Si usas frozen=True en models.py:
-        from dataclasses import replace
         self._engine._tiferet_state = replace(
             self._engine.state,
-            approved_plans=new_approved_list,
-            pending_plan=None  # Limpiar despues de ejecutar
+            pending_plan=approved_plan,
+            approved_plans=self._engine.state.approved_plans + (approved_plan,),
         )
-        
+
         if self._maljut is not None:
             self._maljut.materialize(approved_plan)
         return True
