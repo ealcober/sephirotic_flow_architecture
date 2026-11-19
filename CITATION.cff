@@ -1,20 +1,18 @@
 cff-version: 1.2.0
-message: "Si utilizas esta arquitectura, sus demostraciones formales o el SDK en tu investigación o software, por favor cítalo utilizando los siguientes metadatos."
-title: "Sephirotic Flow Architecture (SFA): Formalización Fractal, Categórica y Zero-GC para Sistemas Concurrentes Críticos e IA Agéntica"
-version: 1.1.0
-date-released: 2026-11-18
+title: "Sephirotic Flow Architecture (SFA)"
+message: "If you use this software, please cite it using the metadata from this file."
+type: software
 authors:
-  - family-names: "Alcober"
-    given-names: "E."
+  - given-names: "E."
+    family-names: "Alcober"
 repository-code: "https://github.com/ealcober/sephirotic_flow_architecture"
 license: MIT
+version: 1.1.0
+date-released: "2026-11-18"
 keywords:
   - software-architecture
   - category-theory
   - zero-gc
-  - shared-array-buffer
   - multi-agent-systems
   - ai-guardrails
-  - cqrs
-  - deterministic-state-machine
-abstract: "Especificación formal e implementación de referencia de la Arquitectura de Flujo Sefirótico (SFA): un patrón híbrido basado en grafos dirigidos acíclicos (DAG), functores adjuntos, memoria contigua Zero-GC y reconciliación determinista de estado para motores en tiempo real (60+ FPS) y enjambres de IA agéntica."
+abstract: "Especificación formal e implementación de referencia de la Arquitectura de Flujo Sefirótico (SFA): un patrón híbrido basado en grafos dirigidos acíclicos, functores adjuntos, memoria contigua Zero-GC y reconciliación determinista de estado."
