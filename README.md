@@ -159,9 +159,6 @@ Running `python benchmarks/bench_zero_gc.py` across a **3-level topology (30 Sep
 
 ```text
 sephirotic_flow_architecture/
-├── .github/
-│   └── workflows/
-│       └── ci.yml                        # Automated CI: mypy --strict, pytest & examples
 ├── benchmarks/
 │   └── bench_zero_gc.py                  # Latency and memory benchmark: Zero-GC vs. Heap
 ├── docs/
