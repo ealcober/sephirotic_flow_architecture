@@ -2,43 +2,44 @@
 
 [![Python](https://img.shields.io/badge/Python-3.12%2B%20%7C%20mypy%20--strict-blue.svg)](https://www.python.org/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-0%20External%20%7C%20Stdlib%20Only-brightgreen.svg)](#executable-examples-and-local-verification)
-[![Memory Model](https://img.shields.io/badge/Memory-Zero--GC%20%7C%205.47x%20Speedup-success.svg)](#benchmarks-zero-gc-vs-python-heap)
-[![Formalism](https://img.shields.io/badge/Formalism-Bounded%20Convergence%20%7C%20ROTA-purple.svg)](#macro-architecture-the-4-concentric-layers-olamot)
+[![Memory Model](https://img.shields.io/badge/Memory-Zero--GC%20%7C%205.5x--7.1x%20Speedup-success.svg)](#benchmarks-zero-gc-vs-python-heap)
+[![Security & Integrity](https://img.shields.io/badge/Integrity-2PC%20%7C%20HMAC--WAL%20%7C%20RLIMIT%20Sandbox-purple.svg)](#security--institutional-threat-model)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**Sephirotic Flow Architecture (SFA)** is a deterministic, zero-dependency software architectural pattern in **Python 3.12+** (~1,400 LOC on the standard library) that synthesizes **Clean Architecture** inward dependency rules, **CQRS**, and **Unidirectional State Flow** using a 4-layer (*Olamot*) and 10-index (*Sephirot `0..9`*) architectural taxonomy executed by a 4-stage pipeline (`Jésed` candidate proposal → `Guevurá` invariant guardrails + bounded `Daát/Shin` retry loop → versioned CAS commit in `Tiféret/Hod` → `Maljút` I/O sink).
+**Sephirotic Flow Architecture (SFA)** is a deterministic, zero-dependency software architectural pattern and reference implementation in **Python 3.12+** (~2,650 LOC across `src/` on the Python standard library) that synthesizes **Clean Architecture** inward dependency rules, **CQRS**, **Atomic Two-Phase Commits (2PC)**, and **Unidirectional State Flow** over a 4-layer (*Olamot*) and 10-node (*Sephirot `0..9`*) topology connected by **11 canonical dual channel pairs (`22` bidirectional ROTA paths)**.
 
-Implemented exclusively on top of the **Python standard library**, SFA provides an auditable control loop for **high-frequency deterministic state updates** (via contiguous `SharedMemory` views) and **bounded self-healing orchestration for Agentic AI** (`sfa_ai`).
+Implemented exclusively on top of the **Python standard library**, SFA provides an auditable control loop for **low-jitter deterministic state updates** (via contiguous, IPC-synchronized `SharedMemory` buffers) and **bounded self-healing orchestration for Agentic AI** (`sfa_ai`) with pre-execution AST/SQL allowlist guardrails and OS-level `RLIMIT` subprocess sandboxing.
 
 > **Full Technical Specification (Whitepaper):** Consult the formal specification document at [`docs/paper/SFA_English_Whitepaper_v1.1.0.docx`](docs/paper/SFA_English_Whitepaper_v1.1.0.docx).
 
 ---
 
-## Why SFA? Architectural Principles
+## Why SFA? Institutional Architectural Guarantees
 
-1. **Thread-Safe Deterministic State Transitions & Bounded Convergence:** Strictly separates optimistic or stochastic proposal generation (*Jésed*) from formal invariant validation (*Guevurá*). State commits into *Tiféret* are serialized via a reentrant lock (`threading.RLock`), and validation rejections trigger a bounded reconciliation loop (*Daát / Shin*) capped at `max_reconciliation_steps`, guaranteeing finite termination without infinite reflection loops.
-2. **Bidirectional Traceability & Reversible Projections (ROTA Protocol):** Communication edges are modeled as 11 bidirectional channel pairs (`forward` / `backward`). State projection and serialization paths (such as *Tiféret ↔ Yesod* and *Hod ↔ Yesod*) implement exact mathematical inverses (`backward(forward(x)) == x`), enabling lossless *Undo/Redo* (backed by a bounded `collections.deque(maxlen=max_history)` to prevent memory leaks) and deterministic state rehydration.
-3. **Contiguous Zero-GC Memory Buffer (`ZeroGCBuffer`):** High-frequency numeric loops operate over pre-allocated `multiprocessing.shared_memory.SharedMemory` segments sliced into typed `memoryview` buffers (`offset = (level * 10 + node) * stride`), eliminating dynamic heap allocations inside the hot loop (**5.47x–7.81x** measured speedup with **0 bytes** allocated on the traced Python heap).
-4. **Application-Layer Pre-Execution Guardrails for Agentic AI (`sfa_ai`):** Isolates generative models (such as **GPT-6.1 Sol** via the OpenAI Responses API or local models via Ollama/vLLM) inside *Jésed* and validates every tool call in *Guevurá* using strict **allowlists** (AST module/attribute allowlisting for Python and `SELECT`/`WITH`/`EXPLAIN` prefix allowlisting for SQL) before *Maljút* can materialize any side effect.
+1. **Atomic Two-Phase Commits (Zero *Read Uncommitted*) & Non-Blocking I/O:** `SephiroticEngine` separates optimistic proposal generation (*Jésed*) and invariant validation (*Guevurá*) from state locking (`_lock`) and external I/O (`_io_lock`). External side effects (`before_commit` and `external_materialize`) complete *before* `_tiferet_state` is published, preventing concurrent readers from ever observing unmaterialized states, while providing native `asyncio` support (`dispatch_async()`, `execute_goal_async()`).
+2. **Canonical 22-Channel ROTA Topology & Runtime Algebraic Verification:** `CANONICAL_ROTA_PAIRS` defines the 11 bidirectional channel pairs (`forward` / `backward`) across nodes `0..9`, verified for contiguity and graph connectivity via BFS in `validate_topology_axioms()`. At runtime (`verify_rota=True`), `SephiroticEngine` enforces the left-inverse invariant `backward(forward(state)) == state` on every history snapshot, while `verify_rota_laws()` verifies left-inverse and idempotency properties across sample sets.
+3. **Tamper-Evident $O(1)$ Write-Ahead Log (`WriteAheadLogSink`):** Persists frames formatted as `LSN|CRC32|CHAIN_HASH|JSON_PAYLOAD\n` with `SHA-256` / `HMAC-SHA256` hash chaining, `os.fsync()`, parent directory `fsync`, cross-platform file locking (`fcntl.flock` / `msvcrt.locking`), $O(1)$ EOF tail-seek for multi-writer LSN discovery, $O(1)$-RAM streaming startup recovery, Group Commit mode (`sync_mode="deferred"` + `flush_sync()`), and bounded chunked compaction (`compact(..., chunk_size=256)`).
+4. **Contiguous IPC-Synchronized Memory (`ZeroGCBuffer`):** Operates over pre-allocated `multiprocessing.shared_memory.SharedMemory` segments sliced into cached, typed `memoryview` buffers (`offset = (level * nodes_per_level + node) * stride`) with inter-process `ipc_lock()`, eliminating dynamic heap object churn inside hot loops (**5.47x–7.10x** measured speedup with **0 bytes** net heap growth).
+5. **Allowlist Guardrails & `RLIMIT` Subprocess Sandbox (`sfa_ai`):** Isolates generative models (OpenAI Responses API with native `json_schema` Structured Outputs or local Ollama/vLLM endpoints) inside *Jésed*, validates every tool call in *Guevurá* via strict allowlists (AST stdlib allowlists, interprocedural sequence/dataflow cycle detection, HOF recursion tracking, SQL `SELECT`/`WITH` + function allowlist + recursive subquery table allowlist), and executes approved Python code inside `SubprocessPythonSandbox` (`python -I -S`, `env={}`, `RLIMIT_CPU`, `RLIMIT_AS`/`DATA`/`RSS`, `RLIMIT_FSIZE=0`).
 
 ---
 
 ## Macro-Architecture: The 4 Concentric Layers (*Olamot*)
 
-The codebase enforces an inward **Dependency Rule**: outer layers depend on inner layers, while inner layers never import or depend on outer layers.
+The codebase enforces an inward **Dependency Rule**: outer layers depend on inner layers, while inner layers never import or depend on outer layers (verified via AST inspection in `tests/test_architecture.py`).
 
 | World (SFA Layer) | Package Path | Engineering Role & Purity | Classical Equivalent |
 | :--- | :--- | :--- | :--- |
-| **1. Atziluth** *(Archetype)* | `src/sfa/atziluth/` | Pure axioms, immutable constants, and `SephirotNode` (`0..9`). Zero mutable state and zero I/O. | Domain Entities / Pure Core |
-| **2. Briah** *(Creation)* | `src/sfa/briah/` | Typed contracts (`Protocol`), `ValidationResult`, `RotaPath`, and `ShinReconciler` interfaces. Imports only from Atziluth. | Use Cases / Schema Contracts |
-| **3. Yetzirah** *(Formation)* | `src/sfa/yetzirah/` | Thread-safe `SephiroticEngine`, `DAAT_ABYSS_BUS` (`ContextVar`), bounded *Hod* history, and `ZeroGCBuffer`. | State Store / Application Engine |
-| **4. Assiah** *(Action)* | `src/sfa/assiah/` | Physical I/O adapters (`MaljutSink` and `WriteAheadLogSink` with `fsync`). | Adapters / Infrastructure |
+| **1. Atziluth** *(Archetype)* | `src/sfa/atziluth/` | Pure axioms, `SephirotNode` (`0..9`), `CANONICAL_ROTA_PAIRS` (`22` channels), and BFS connectivity check `validate_topology_axioms()`. Zero mutable state, zero I/O. | Domain Entities / Pure Axioms |
+| **2. Briah** *(Creation)* | `src/sfa/briah/` | Typed contracts (`RotaPath`, `ShinReconciler`), `ValidationResult`, `DispatchOutcome`, and algebraic verifiers (`verify_rota_roundtrip`, `verify_rota_laws`). Imports only from Atziluth. | Use Cases / Schema Contracts |
+| **3. Yetzirah** *(Formation)* | `src/sfa/yetzirah/` | 2PC `SephiroticEngine` (sync & `async`), `DAAT_ABYSS_BUS` (`ContextVar`), ROTA-verified *Hod* history, and IPC-locked `ZeroGCBuffer`. | State Store / Application Engine |
+| **4. Assiah** *(Action)* | `src/sfa/assiah/` | Physical I/O adapters (`MaljutSink`) and `WriteAheadLogSink` (`CRC32`, `HMAC-SHA256` hash chain, Group Commit, chunked compaction). | Adapters / Infrastructure |
 
 ---
 
 ## Flow Topology: 10 Sephirot (`0..9`) + Ephemeral *Daát* Bus
 
-The system defines **10 canonical node indices `0..9`**. **Daát** (*The Abyss*) is not an eleventh node: it is an **ephemeral transversal context bus** (`contextvars.ContextVar`) initialized at the start of `SephiroticEngine.dispatch()`, used to pass thread/coroutine-isolated metadata and host the **Shin** reconciler during error recovery, and automatically reset in a `finally` block.
+The system defines **10 canonical node indices `0..9`** connected by **11 dual ROTA pairs (22 bidirectional channels)**. **Daát** (*The Abyss*) is not an eleventh node: it is an **ephemeral transversal context bus** (`contextvars.ContextVar`) initialized at the start of `SephiroticEngine.dispatch_outcome()`, used to pass thread/coroutine-isolated metadata and host the **Shin** reconciler during bounded error recovery, and automatically reset in a `finally` block.
 
 ```text
 [LAYER 1: INVARIANTS CORE - ATZILUTH]
@@ -57,79 +58,68 @@ The system defines **10 canonical node indices `0..9`**. **Daát** (*The Abyss*)
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │  DAÁT / SHIN (ContextVar Bus & Bounded Entropy Reconciler)                   │
 │  Injects thread/coroutine-isolated context and coordinates bounded           │
-│  self-healing retries, resetting deterministically when dispatch() exits.    │
+│  self-healing retries, resetting deterministically when dispatch exits.      │
 └──────────────────────────────────────────────────────────────────────────────┘
                  ┌──────────────────────────────────────────┐
                  ▼                                          ▼
 [LAYER 3: ORCHESTRATION & STATE - YETZIRAH]
 ┌───────────────────────────────────┐      ┌───────────────────────────────────┐
 │  3. JÉSED (Optimistic Mutator)    │ ───► │  4. GUEVURÁ (Guardrails)          │
-│  Proposes candidate state / LLM   │      │  Validates strict invariants      │
+│  Proposes candidate state / LLM   │      │  Validates strict allowlists      │
 └───────────────────────────────────┘      └───────────────────────────────────┘
-                                                            │ (If valid)
-                                                            ▼
+                                                            │ (Phase 1: Maljút I/O)
+                                                            ▼ (Phase 2: Atomic Commit)
                                            ┌───────────────────────────────────┐
                                            │  5. TIFÉRET (Core State Store)    │
-                                           │  Thread-Safe Source of Truth      │
+                                           │  2PC Thread-Safe Source of Truth  │
                                            └───────────────────────────────────┘
         ┌───────────────────────────────────────────────────┼───────────────────────────────────────────────────┐
         ▼                                                   ▼                                                   ▼
 ┌───────────────────────────────────┐      ┌───────────────────────────────────┐      ┌───────────────────────────────────┐
-│  6. NÉTSAJ (Fixed-Step Scheduler) │      │  7. HOD (Bounded Audit Log)       │      │  8. YESOD (ViewModel Buffer)      │
-│  Fixed-step loops & async tasks   │      │  Bounded deque Undo/Replay log    │      │  Decoupled GUI/DTO projection     │
+│  6. NÉTSAJ (Post-Commit Hooks)    │      │  7. HOD (ROTA Audit History)      │      │  8. YESOD (ViewModel Buffer)      │
+│  Fixed-step & async tasks         │      │  Bounded deque Undo/Redo log      │      │  Decoupled GUI/DTO projection     │
 └───────────────────────────────────┘      └───────────────────────────────────┘      └───────────────────────────────────┘
                                                                                                                 │
 [LAYER 4: INFRASTRUCTURE & I/O - ASSIAH]                                                                        ▼
                                                                                                ┌───────────────────────────────────┐
-                                                                                               │  9. MALJÚT (I/O Sink & Renderer)  │
-                                                                                               │  DOM / WebGL / Network / WAL      │
+                                                                                               │  9. MALJÚT (I/O Sink & Sandbox)   │
+                                                                                               │  WAL / RLIMIT Sandbox / Network   │
                                                                                                └───────────────────────────────────┘
-```
 
-### Pipeline Execution & Left-Inverse Projections (ROTA Protocol)
-
-* **Downward Flow (*Lightning Flash* — $F$):** An intent enters via **Kéter (0)**, is parsed and typed in **Jojmá/Biná (1–2)**, receives isolated context in **Daát**, generates a candidate state in **Jésed (3)**, and is checked by **Guevurá (4)**. If valid, it commits atomically into **Tiféret (5)**, triggers scheduled work in **Nétsaj (6)**, appends a bounded snapshot in **Hod (7)**, projects an immutable *ViewModel* in **Yesod (8)**, and executes physical I/O in **Maljút (9)**.
-* **Upward Flow (*Return Path* — $G$):** External events captured in **Maljút (9)** are normalized in **Yesod (8)** and re-dispatched as domain intents through **Kéter (0)**, while inverse `RotaPath.backward()` transformations enable lossless state rollback and WAL rehydration.
-
----
-
-## Quick Start: Bounded Self-Healing Agentic Swarm (`GPT-6.1 Sol`)
-
-The `sfa_ai` package connects reasoning models (using only `urllib.request` + `json`) with strict allowlist validators in *Guevurá* and bounded reflection cycles in *Shin*:
+## Quick Start: Agentic Swarm with Allowlist Guardrails & `RLIMIT` Sandbox
 
 ```python
 from sfa_ai import (
     AstCodeSafetyGuard,
     CompositeGuevuraGuard,
     SqlReadOnlyGuard,
+    SubprocessPythonSandbox,
     SwarmOrchestrator,
     ToolAllowlistGuard,
     build_gpt61_sol_planner,
 )
 
-# 1. Planner in Jesed (3) using OpenAI Responses API (gpt-6.1-sol)
+# 1. Planner in Jesed (3) using OpenAI Responses API with Structured Outputs
 planner = build_gpt61_sol_planner(reasoning_effort="medium")
 
 # 2. Strict allowlist guardrails in Guevura (4)
 guard = CompositeGuevuraGuard(
     rules=(
         ToolAllowlistGuard(frozenset({"sql_query", "python_exec"})),
-        SqlReadOnlyGuard(),      # Enforces SELECT/WITH/EXPLAIN prefix; blocks chaining & DDL/DML
-        AstCodeSafetyGuard(),    # Enforces pure-stdlib module allowlist & blocks dunder attributes
+        SqlReadOnlyGuard(allowed_tables=frozenset({"users", "orders"}), max_tables=4),
+        AstCodeSafetyGuard(),
     )
 )
 
-# 3. Orchestrator with bounded reconciliation in Daat/Shin
+# 3. Orchestrator with 2PC atomicity, bounded Shin retries, and surgical plan_id rollback
 swarm = SwarmOrchestrator(planner=planner, guard=guard, max_reflection_steps=3)
-approved = swarm.execute_goal("Audit active users without modifying the database")
-```
+approved = swarm.execute_goal("Summarize active orders without modifying data")
 
-For local or air-gapped environments, replace `build_gpt61_sol_planner()` with `build_local_ollama_planner(model="qwen2.5-coder:14b")`.
-
-### Security & Production Threat Model
-
-* **Application-Layer Guardrails vs. OS Sandboxing:** `AstCodeSafetyGuard` and `SqlReadOnlyGuard` provide deterministic pre-execution filtering at the application boundary to catch unsafe or hallucinated tool calls early. In production environments executing untrusted code or queries, always pair `sfa_ai` with OS/container isolation (e.g., gVisor, Firecracker, `seccomp`) and database-level `READ ONLY` credentials.
-* **Single-Process / Externally-Synchronized Shared Memory:** `ZeroGCBuffer` supports both creator (`create=True`) and consumer (`create=False`) attachment over a contiguous 2D `[levels][10]` `SharedMemory` segment, but does not provide lock-free inter-process atomics; concurrent OS processes sharing a segment must coordinate via external synchronization primitives.
+# 4. Isolated subprocess execution with OS resource limits (RLIMIT_CPU / RLIMIT_AS / FSIZE=0)
+sandbox = SubprocessPythonSandbox(timeout_seconds=2.0, max_memory_mb=128)
+result = sandbox.execute_code("import math\nprint(math.gcd(48, 18))")
+| **Concurrency & Async (`Yetzirah`)** | Atomic 2PC (`external_materialize` before state commit, zero *Read Uncommitted*), `dispatch_async()`, surgical `rollback_plan(plan_id)` | Temporal / Ray actor runtime for distributed horizontal sharding |
+| **Shared Memory IPC (`ZeroGCBuffer`)** | Contiguous `[levels][nodes_per_level]` `SharedMemory` with `create=True/False`, bounded slice cache, and `ipc_lock()` (`flock` / `msvcrt`) | POSIX shared memory with lock-free C/Rust atomics for ultra-low-latency HFT |
 
 ---
 
@@ -139,9 +129,8 @@ Running `python benchmarks/bench_zero_gc.py` across a **3-level topology (30 Sep
 
 | Metric | `ZeroGCBuffer` (`SharedMemory`) | Immutable Heap Objects | Improvement |
 | :--- | :--- | :--- | :--- |
-| **Throughput** | **227,567 ticks/s** | 41,569 ticks/s | **5.47x faster** |
-| **Mean Latency (`avg`)** | **4.39 µs** | 24.06 µs | **-81.7% latency** |
-| **Tail Latency (`p99`)** | **13.26 µs** | 47.68 µs | **-72.2% jitter** |
+| **Throughput** | **139,046 – 227,567 ticks/s** | 19,595 – 41,569 ticks/s | **5.47x – 7.10x faster** |
+| **Mean Latency (`avg`)** | **4.39 – 7.19 µs** | 24.06 – 51.03 µs | **-81% to -86% latency** |
 | **Hot-Loop Heap Allocation (`tracemalloc`)** | **0 bytes net** (≤256 B iterator frame) | 4,352 bytes | **Zero object churn in hot loop** |
 
 ---
@@ -153,7 +142,8 @@ sephirotic_flow_architecture/
 ├── benchmarks/
 │   └── bench_zero_gc.py                  # Latency and memory benchmark: Zero-GC vs. Heap
 ├── docs/
-│   └── paper/                            # Formal technical whitepaper (v1.1.0 .md & .docx)
+│   └── paper/
+│       └── SFA_English_Whitepaper_v1.1.0.docx  # Complete formal technical specification
 ├── examples/
 │   ├── ex01_sudoku_kabbalistico/         # Rule engine, Shin reconciliation, and ROTA Undo/Redo
 │   ├── ex02_ai_swarm_demo/               # Unsafe SQL/AST blocking and Shin convergence
@@ -163,62 +153,14 @@ sephirotic_flow_architecture/
 │   └── ex06_hybrid_ledger_ai_pipeline/   # Hybrid AI Agent + double-entry accounting + WAL
 ├── src/
 │   ├── sfa/                              # Core architecture organized across the 4 Worlds
-│   │   ├── atziluth/                     # Layer 1: Axioms, 0..9 indices, and pure constants
-│   │   ├── briah/                        # Layer 2: ROTA protocols, Shin, and contracts
-│   │   ├── yetzirah/                     # Layer 3: SephiroticEngine, Daát Bus, and ZeroGCBuffer
-│   │   └── assiah/                       # Layer 4: I/O adapters and WriteAheadLogSink
-│   └── sfa_ai/                           # Agentic extension (adapters, guardrails, reconciler)
-├── tests/                                # Full test suite (34 typed files, 21 passing tests)
+│   │   ├── atziluth/                     # Layer 1: Axioms, 0..9 nodes, 22 ROTA pairs, BFS check
+│   │   ├── briah/                        # Layer 2: ROTA protocols, Shin, algebraic law verifiers
+│   │   ├── yetzirah/                     # Layer 3: 2PC SephiroticEngine, Daát Bus, ZeroGCBuffer
+│   │   └── assiah/                       # Layer 4: MaljutSink & HMAC-chained WriteAheadLogSink
+│   └── sfa_ai/                           # Agentic extension (adapters, guardrails, sandbox, reconciler)
+├── tests/                                # Full test & red-team audit suite (37 files, 50 tests)
 ├── CITATION.cff                          # Academic citation metadata
 ├── claude.md                             # Architectural guide & invariants for LLM assistants
 ├── LICENSE                               # MIT License
 ├── pyproject.toml                        # Package configuration and mypy --strict setup
 └── README.md
-```
-
----
-
-## Executable Examples and Local Verification
-
-All examples and tests run offline without API keys or external network dependencies (`ex05` and `ex06` also support `--live` with `OPENAI_API_KEY` or `--ollama`):
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
-
-# 1. Strict static type checking (34 files) and full test suite (21 tests)
-mypy src tests examples benchmarks && pytest -v
-
-# 2. Deterministic execution of all 6 reference examples
-python examples/ex01_sudoku_kabbalistico/main.py
-python examples/ex02_ai_swarm_demo/main.py
-python examples/ex03_zero_gc_game_loop/main.py
-python examples/ex04_wal_resilient_ledger/main.py
-python examples/ex05_gpt61_sol_reconciliation/main.py
-python examples/ex06_hybrid_ledger_ai_pipeline/main.py
-
-# 3. Live execution against GPT-6.1 Sol (optional, requires OPENAI_API_KEY)
-python examples/ex05_gpt61_sol_reconciliation/main.py --live
-python examples/ex06_hybrid_ledger_ai_pipeline/main.py --live
-
-# 4. Zero-GC memory and throughput benchmark
-python benchmarks/bench_zero_gc.py
-```
-
----
-
-## Academic Citation
-
-If you reference this architecture in academic papers or engineering projects, use GitHub's **"Cite this repository"** button or the following BibTeX entry:
-
-```bibtex
-@techreport{SFA2026,
-  author      = {Alcober, E.},
-  title       = {Sephirotic Flow Architecture (SFA): Formalización Fractal, Categórica y Zero-GC para Sistemas Concurrentes Críticos e IA Agéntica},
-  institution = {Independent Systems Architecture Research},
-  year        = {2026},
-  version     = {1.1.0},
-  url         = {https://github.com/ealcober/sephirotic_flow_architecture}
-}
-```
