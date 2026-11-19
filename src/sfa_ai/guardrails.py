@@ -863,23 +863,25 @@ class SqlReadOnlyGuard:
     @classmethod
     def _extract_referenced_tables(cls, unquoted_sql: str) -> set[str]:
         cte_names = {m.lower() for m in cls.CTE_NAME_PATTERN.findall(unquoted_sql)}
+        clause_re = re.compile(
+            r"\b(?:FROM|JOIN)\s+(.*?)(?=\b(?:WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET|FETCH|WINDOW|JOIN|LEFT|RIGHT|INNER|OUTER|CROSS|FULL|ON|USING|UNION|INTERSECT|EXCEPT)\b|[;()]|$)",
+            re.IGNORECASE | re.DOTALL,
+        )
+        stop = {
+            "select", "where", "group", "having", "order", "limit", "offset",
+            "fetch", "window", "join", "left", "right", "inner", "outer",
+            "cross", "full", "on", "using", "as", "union", "intersect", "except",
+        }
         tables: set[str] = set()
-
-        for from_segment in cls.FROM_CLAUSE_PATTERN.findall(unquoted_sql):
-            for item in from_segment.split(","):
-                cleaned = item.strip()
-                if not cleaned or cleaned.startswith("("):
+        for seg in clause_re.findall(unquoted_sql):
+            for item in seg.split(","):
+                tokens = item.strip().split()
+                if not tokens:
                     continue
-                first_tok = cleaned.split()[0]
-                base_name = first_tok.split(".")[-1].lower()
-                if base_name not in cte_names:
-                    tables.add(first_tok)
-
-        for join_tok in cls.JOIN_TABLE_PATTERN.findall(unquoted_sql):
-            base_name = join_tok.split(".")[-1].lower()
-            if base_name not in cte_names:
-                tables.add(join_tok)
-
+                first = tokens[0].strip()
+                if first.lower() not in stop and re.match(r"^[A-Za-z_][A-Za-z0-9_.]*$", first):
+                    if first.split(".")[-1].lower() not in cte_names:
+                        tables.add(first)
         return tables
 
     def check_plan(self, plan: AgentPlan) -> list[str]:
