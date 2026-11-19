@@ -381,3 +381,41 @@ def test_blocks_mutual_recursion_comprehension_nesting_huge_range_and_backslash_
     assert any("FORBIDDEN_EXCESSIVE_LOOP_NESTING" in e for e in verdict.errors)
     assert any("FORBIDDEN_EXCESSIVE_EXPONENT_VALUE" in e for e in verdict.errors)
     assert any("FORBIDDEN_BACKSLASH_ESCAPE" in e for e in verdict.errors)
+
+
+def test_blocks_str_format_dunder_permutations_dos_and_sql_nested_comments() -> None:
+    import pytest
+    from sfa.atziluth.axioms import SephirotNode
+    from sfa.yetzirah.engine import ZeroGCBuffer
+
+    guard = CompositeGuevuraGuard(
+        rules=(
+            ToolAllowlistGuard(frozenset({"python_exec", "sql_query"})),
+            AstCodeSafetyGuard(),
+            SqlReadOnlyGuard(),
+        )
+    )
+    plan = AgentPlan(
+        goal="Latest audit bypasses",
+        steps=(
+            ToolCall("python_exec", {"code": 'x = "{0.__class__.__mro__}".format("")'}),
+            ToolCall("python_exec", {"code": "import itertools\nx = list(itertools.permutations(range(20)))"}),
+            ToolCall("sql_query", {"query": "EXPLAIN ANALYZE DELETE FROM users;"}),
+            ToolCall("sql_query", {"query": "WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t) SELECT * FROM t;"}),
+            ToolCall("sql_query", {"query": "SELECT /* outer /* inner */ DROP TABLE users */ 1;"}),
+        ),
+    )
+    verdict = guard.validate(AgentState(pending_plan=plan), AgentState())
+    assert verdict.valid is False
+    assert any("FORBIDDEN_METHOD_CALL: 'format'" in e for e in verdict.errors)
+    assert any("FORBIDDEN_MODULE_ATTR: 'itertools.permutations'" in e for e in verdict.errors)
+    assert any("FORBIDDEN_SQL_OP: 'EXPLAIN'" in e for e in verdict.errors)
+    assert any("FORBIDDEN_SQL_OP: 'RECURSIVE'" in e for e in verdict.errors)
+    assert any("FORBIDDEN_NESTED_SQL_COMMENT" in e for e in verdict.errors)
+
+    # Verify slice_typed releases raw_view if .cast('d') fails on misaligned stride=4
+    buf = ZeroGCBuffer(byte_size=40, stride=4)
+    with pytest.raises(TypeError):
+        buf.slice_typed(level=0, node=SephirotNode.KETER, format_char="d")
+    assert len(buf._slices) == 0
+    buf.close()

@@ -86,17 +86,7 @@ class AstCodeSafetyGuard:
         ),
         "json": frozenset({"dumps", "loads"}),
         "datetime": frozenset({"date", "datetime", "time", "timedelta", "timezone"}),
-        "itertools": frozenset(
-            {
-                "accumulate",
-                "chain",
-                "combinations",
-                "islice",
-                "permutations",
-                "product",
-                "zip_longest",
-            }
-        ),
+        "itertools": frozenset({"accumulate", "chain", "islice", "zip_longest"}),
     }
 
     ALLOWED_BUILTINS = frozenset(
@@ -141,7 +131,6 @@ class AstCodeSafetyGuard:
             "endswith",
             "extend",
             "find",
-            "format",
             "fromisoformat",
             "fromtimestamp",
             "get",
@@ -210,10 +199,10 @@ class AstCodeSafetyGuard:
         }
     )
 
-    MAX_EXPONENT = 64
-    MAX_SHIFT = 64
-    MAX_INT_VALUE = 10_000_000
-    MAX_REPEAT_FACTOR = 100_000
+    MAX_EXPONENT = 32
+    MAX_SHIFT = 32
+    MAX_INT_VALUE = 100_000
+    MAX_REPEAT_FACTOR = 10_000
     MAX_LOOP_NESTING = 2
 
     def __init__(
@@ -502,21 +491,78 @@ class AstCodeSafetyGuard:
 
 
 class SqlReadOnlyGuard:
-    """Exige consultas SQL de solo lectura (SELECT/WITH/EXPLAIN) sin mutaciones ni evasiones de escape."""
+    """Exige consultas SQL SELECT/WITH no recursivas con escaner lexico estricto."""
 
-    ALLOWED_PREFIX = re.compile(r"^\s*(SELECT|WITH|EXPLAIN)\b", re.IGNORECASE)
-    MYSQL_EXEC_COMMENT = re.compile(r"/\*!")
+    ALLOWED_PREFIX = re.compile(r"^\s*(SELECT|WITH)\b", re.IGNORECASE)
     DOLLAR_QUOTE_PATTERN = re.compile(r"\$\$|\$[A-Za-z_][A-Za-z0-9_]*\$")
-    BACKSLASH_ESCAPE_PATTERN = re.compile(r"\\'")
     FORBIDDEN_KEYWORDS = re.compile(
-        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|CALL|DO|SET|LOAD|HANDLER|LOCK|UNLOCK|VACUUM|REINDEX|CLUSTER|REFRESH|ATTACH|DETACH|PRAGMA|COPY|INTO|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_DIR|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_SLEEP|SLEEP|BENCHMARK|RANDOMBLOB|ZEROBLOB|GENERATE_SERIES|DBMS_LOCK|LOAD_EXTENSION|DBLINK|DBLINK_EXEC|LO_IMPORT|LO_EXPORT|LOAD_FILE|FOR\s+UPDATE|FOR\s+SHARE)\b",
+        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|CALL|DO|SET|LOAD|HANDLER|LOCK|UNLOCK|VACUUM|REINDEX|CLUSTER|REFRESH|ATTACH|DETACH|PRAGMA|COPY|INTO|EXPLAIN|ANALYZE|RECURSIVE|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_DIR|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_SLEEP|SLEEP|BENCHMARK|RANDOMBLOB|ZEROBLOB|GENERATE_SERIES|DBMS_LOCK|LOAD_EXTENSION|DBLINK|DBLINK_EXEC|LO_IMPORT|LO_EXPORT|LOAD_FILE|FOR\s+UPDATE|FOR\s+SHARE)\b",
         re.IGNORECASE,
     )
-    COMMENT_PATTERN = re.compile(r"--.*?$|/\*.*?\*/", re.MULTILINE | re.DOTALL)
-    STRING_LITERAL_PATTERN = re.compile(r"'(?:''|[^'])*'")
 
     def __init__(self, sql_tool_name: str = "sql_query") -> None:
         self._tool = sql_tool_name
+
+    @classmethod
+    def _scrub_sql(cls, raw_query: str) -> tuple[str | None, str | None]:
+        if "/*!" in raw_query:
+            return None, "FORBIDDEN_EXECUTABLE_SQL_COMMENT"
+        if cls.DOLLAR_QUOTE_PATTERN.search(raw_query):
+            return None, "FORBIDDEN_DOLLAR_QUOTING"
+
+        out: list[str] = []
+        i = 0
+        n = len(raw_query)
+        while i < n:
+            ch = raw_query[i]
+            nxt = raw_query[i + 1] if i + 1 < n else ""
+
+            if ch == "'":
+                out.append("''")
+                i += 1
+                closed = False
+                while i < n:
+                    if raw_query[i] == "\\":
+                        return None, "FORBIDDEN_BACKSLASH_ESCAPE"
+                    if raw_query[i] == "'":
+                        if i + 1 < n and raw_query[i + 1] == "'":
+                            i += 2
+                            continue
+                        i += 1
+                        closed = True
+                        break
+                    i += 1
+                if not closed:
+                    return None, "UNCLOSED_SQL_STRING_LITERAL"
+                continue
+
+            if ch == "-" and nxt == "-":
+                out.append(" ")
+                i += 2
+                while i < n and raw_query[i] != "\n":
+                    i += 1
+                continue
+
+            if ch == "/" and nxt == "*":
+                out.append(" ")
+                i += 2
+                closed = False
+                while i < n:
+                    if raw_query[i] == "/" and i + 1 < n and raw_query[i + 1] == "*":
+                        return None, "FORBIDDEN_NESTED_SQL_COMMENT"
+                    if raw_query[i] == "*" and i + 1 < n and raw_query[i + 1] == "/":
+                        i += 2
+                        closed = True
+                        break
+                    i += 1
+                if not closed:
+                    return None, "UNCLOSED_SQL_BLOCK_COMMENT"
+                continue
+
+            out.append(ch)
+            i += 1
+
+        return "".join(out).strip(), None
 
     def check_plan(self, plan: AgentPlan) -> list[str]:
         errors: list[str] = []
@@ -524,22 +570,14 @@ class SqlReadOnlyGuard:
             if step.tool_name != self._tool:
                 continue
             raw_query = str(step.arguments.get("query", ""))
-            if self.MYSQL_EXEC_COMMENT.search(raw_query):
-                errors.append(f"STEP[{idx}] FORBIDDEN_EXECUTABLE_SQL_COMMENT")
+            scrubbed, lex_err = self._scrub_sql(raw_query)
+            if lex_err is not None:
+                errors.append(f"STEP[{idx}] {lex_err}")
                 continue
-            if self.DOLLAR_QUOTE_PATTERN.search(raw_query):
-                errors.append(f"STEP[{idx}] FORBIDDEN_DOLLAR_QUOTING")
-                continue
-            if self.BACKSLASH_ESCAPE_PATTERN.search(raw_query):
-                errors.append(f"STEP[{idx}] FORBIDDEN_BACKSLASH_ESCAPE")
-                continue
-
-            no_comments = self.COMMENT_PATTERN.sub(" ", raw_query).strip()
-            if not no_comments:
+            if not scrubbed:
                 errors.append(f"STEP[{idx}] EMPTY_SQL_QUERY")
                 continue
 
-            scrubbed = self.STRING_LITERAL_PATTERN.sub("''", no_comments).strip()
             without_trailing = scrubbed[:-1].strip() if scrubbed.endswith(";") else scrubbed
             if ";" in without_trailing:
                 errors.append(f"STEP[{idx}] FORBIDDEN_MULTI_STATEMENT_SQL")

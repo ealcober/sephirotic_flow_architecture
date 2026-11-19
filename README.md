@@ -6,7 +6,7 @@
 [![Formalism](https://img.shields.io/badge/Formalism-Bounded%20Convergence%20%7C%20ROTA-purple.svg)](#macro-architecture-the-4-concentric-layers-olamot)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**Sephirotic Flow Architecture (SFA)** is a deterministic, zero-dependency software architectural pattern in **Python 3.12+** that synthesizes **Clean Architecture**, **CQRS** (*Command Query Responsibility Segregation*), and **Unidirectional State Flow** over a Directed Acyclic Graph (DAG) topology of **4 concentric layers** (*Olamot*), **3 control columns** (*Kavim*), **10 canonical functional nodes `0..9`** (*Sephirot*), **1 ephemeral transversal context bus** (*Daát* via `contextvars.ContextVar`), and **22 bidirectional transformation channels** (*Netivot / ROTA*).
+**Sephirotic Flow Architecture (SFA)** is a deterministic, zero-dependency software architectural pattern in **Python 3.12+** (~1,400 LOC on the standard library) that synthesizes **Clean Architecture** inward dependency rules, **CQRS**, and **Unidirectional State Flow** using a 4-layer (*Olamot*) and 10-index (*Sephirot `0..9`*) architectural taxonomy executed by a 4-stage pipeline (`Jésed` candidate proposal → `Guevurá` invariant guardrails + bounded `Daát/Shin` retry loop → versioned CAS commit in `Tiféret/Hod` → `Maljút` I/O sink).
 
 Implemented exclusively on top of the **Python standard library**, SFA provides an auditable control loop for **high-frequency deterministic state updates** (via contiguous `SharedMemory` views) and **bounded self-healing orchestration for Agentic AI** (`sfa_ai`).
 
@@ -86,7 +86,7 @@ The system defines **10 canonical node indices `0..9`**. **Daát** (*The Abyss*)
                                                                                                └───────────────────────────────────┘
 ```
 
-### Bidirectional Dynamics & Left-Inverse Projections (ROTA Protocol)
+### Pipeline Execution & Left-Inverse Projections (ROTA Protocol)
 
 * **Downward Flow (*Lightning Flash* — $F$):** An intent enters via **Kéter (0)**, is parsed and typed in **Jojmá/Biná (1–2)**, receives isolated context in **Daát**, generates a candidate state in **Jésed (3)**, and is checked by **Guevurá (4)**. If valid, it commits atomically into **Tiféret (5)**, triggers scheduled work in **Nétsaj (6)**, appends a bounded snapshot in **Hod (7)**, projects an immutable *ViewModel* in **Yesod (8)**, and executes physical I/O in **Maljút (9)**.
 * **Upward Flow (*Return Path* — $G$):** External events captured in **Maljút (9)** are normalized in **Yesod (8)** and re-dispatched as domain intents through **Kéter (0)**, while inverse `RotaPath.backward()` transformations enable lossless state rollback and WAL rehydration.

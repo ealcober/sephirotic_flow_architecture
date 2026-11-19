@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "Sephirotic Flow Architecture (SFA)"
+title: "Sephirotic Flow Architecture (SFA): Zero-Dependency Deterministic State & Symbolic AI Guardrail Pattern"
 message: "If you use this software, please cite it using the metadata from this file."
 type: software
 authors:
@@ -8,11 +8,12 @@ authors:
 repository-code: "https://github.com/ealcober/sephirotic_flow_architecture"
 license: MIT
 version: 1.1.0
-date-released: "2026-11-18"
+date-released: "2026-11-19"
 keywords:
   - software-architecture
-  - category-theory
+  - deterministic-state-machine
   - zero-gc
+  - shared-memory
   - multi-agent-systems
   - ai-guardrails
-abstract: "Especificación formal e implementación de referencia de la Arquitectura de Flujo Sefirótico (SFA): un patrón híbrido basado en grafos dirigidos acíclicos, functores adjuntos, memoria contigua Zero-GC y reconciliación determinista de estado."
+abstract: "Reference specification and zero-dependency Python 3.12+ implementation of the Sephirotic Flow Architecture (SFA): combining Clean Architecture inward dependencies, versioned optimistic CAS state commits, CRC32-framed Write-Ahead Logging, contiguous SharedMemory buffers, and bounded k-step symbolic guardrail reconciliation for LLM agents."

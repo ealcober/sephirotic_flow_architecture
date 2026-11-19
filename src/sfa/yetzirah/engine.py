@@ -122,7 +122,12 @@ class ZeroGCBuffer:
     ) -> memoryview[float] | memoryview[int]:
         """Devuelve una vista tipada (ej. 'd' para float64) rastreada para cierre seguro."""
         raw_view = self.slice_fractal(level=level, node=node, stride=stride)
-        typed_view: memoryview[float] | memoryview[int] = raw_view.cast(format_char)
+        try:
+            typed_view: memoryview[float] | memoryview[int] = raw_view.cast(format_char)
+        except BaseException:
+            self._slices.pop()
+            raw_view.release()
+            raise
         self._slices.append(typed_view)
         return typed_view
 
