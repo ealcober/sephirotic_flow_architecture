@@ -87,7 +87,7 @@ def test_gpt61_sol_end_to_end_reconciliation_with_swarm() -> None:
     assert len(captured_requests) == 2
     assert "FORBIDDEN_SQL_OP: 'DELETE'" in str(captured_requests[1]["input"])
     assert swarm.state.pending_plan is not None
-    assert "SELECT id FROM sessions" in swarm.state.pending_plan.steps[0].arguments["query"]
+    assert "SELECT id FROM sessions" in str(swarm.state.pending_plan.steps[0].arguments["query"])
 
 
 def test_local_ollama_chat_completions_mode() -> None:

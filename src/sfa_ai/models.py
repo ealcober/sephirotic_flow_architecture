@@ -7,7 +7,7 @@ from typing import Protocol
 class ToolCall:
     """Invocacion atomica propuesta por Jesed antes de cruzar Guevura."""
     tool_name: str
-    arguments: dict[str, str]
+    arguments: dict[str, object]
     reasoning: str = ""
 
 

@@ -1,0 +1,172 @@
+from __future__ import annotations
+
+import ast
+import json
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from sfa.assiah.sinks import WriteAheadLogSink
+from sfa.briah.contracts import ValidationResult, verify_rota_roundtrip
+from sfa.yetzirah.engine import SephiroticEngine
+from sfa_ai import (
+    AgentPlan,
+    AgentState,
+    AstCodeSafetyGuard,
+    CompositeGuevuraGuard,
+    SqlReadOnlyGuard,
+    SwarmOrchestrator,
+    ToolAllowlistGuard,
+    ToolCall,
+    build_gpt61_sol_planner,
+)
+
+
+def test_olamot_inward_dependency_rule() -> None:
+    """Verifica mediante AST que las capas internas nunca importan capas externas."""
+    sfa_root = Path(__file__).resolve().parents[1] / "src" / "sfa"
+    forbidden_by_layer: dict[str, set[str]] = {
+        "atziluth": {"sfa.briah", "sfa.yetzirah", "sfa.assiah", "sfa_ai"},
+        "briah": {"sfa.yetzirah", "sfa.assiah", "sfa_ai"},
+        "yetzirah": {"sfa.assiah", "sfa_ai"},
+        "assiah": {"sfa.yetzirah", "sfa_ai"},
+    }
+    for layer, forbidden in forbidden_by_layer.items():
+        for py_file in (sfa_root / layer).glob("*.py"):
+            tree = ast.parse(py_file.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        assert not any(
+                            alias.name == f or alias.name.startswith(f + ".")
+                            for f in forbidden
+                        ), f"{py_file} viola Dependency Rule importando {alias.name}"
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    assert not any(
+                        node.module == f or node.module.startswith(f + ".")
+                        for f in forbidden
+                    ), f"{py_file} viola Dependency Rule importando {node.module}"
+
+
+def test_cas_prevents_lost_updates_under_concurrent_dispatch() -> None:
+    """Dos hilos despachando en paralelo no pierden actualizaciones (sin lost updates)."""
+    engine = SephiroticEngine[int, int](
+        initial_state=0,
+        jesed_mutate=lambda state, delta: state + delta,
+        guevura_validate=lambda cand, curr: ValidationResult(valid=True),
+        max_cas_retries=16,
+    )
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(engine.dispatch, 1) for _ in range(25)]
+        assert all(f.result() for f in futures)
+    assert engine.state == 25
+    assert engine.version == 25
+
+
+def test_parallel_swarm_goals_preserve_all_approved_plans_and_materialize_own_plan() -> None:
+    class EchoPlanner:
+        def propose(
+            self,
+            goal: str,
+            state: AgentState,
+            feedback: tuple[str, ...] = (),
+        ) -> AgentPlan:
+            return AgentPlan(
+                goal=goal,
+                steps=(ToolCall("sql_query", {"query": f"SELECT '{goal}';"}),),
+            )
+
+    class CollectingSink:
+        def __init__(self) -> None:
+            self.seen_goals: list[str] = []
+
+        def materialize(self, view_model: AgentPlan) -> None:
+            self.seen_goals.append(view_model.goal)
+
+    sink = CollectingSink()
+    swarm = SwarmOrchestrator(
+        planner=EchoPlanner(),
+        guard=CompositeGuevuraGuard(
+            rules=(ToolAllowlistGuard(frozenset({"sql_query"})), SqlReadOnlyGuard())
+        ),
+        maljut_sink=sink,
+    )
+    goals = [f"goal-{i}" for i in range(6)]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(swarm.execute_goal, goals))
+
+    assert all(results)
+    assert len(swarm.state.approved_plans) == 6
+    assert sorted(sink.seen_goals) == sorted(goals)
+
+
+def test_blocks_statistics_sys_rce_and_mysql_conditional_comment_bypasses() -> None:
+    guard = CompositeGuevuraGuard(
+        rules=(
+            ToolAllowlistGuard(frozenset({"python_exec", "sql_query"})),
+            AstCodeSafetyGuard(),
+            SqlReadOnlyGuard(),
+        )
+    )
+    exploit_plan = AgentPlan(
+        goal="Advanced bypasses",
+        steps=(
+            ToolCall(
+                "python_exec",
+                {"code": "import statistics\nstatistics.sys.modules['os'].system('id')"},
+            ),
+            ToolCall(
+                "sql_query",
+                {"query": "SELECT 1 /*!50000 ; DROP TABLE users */"},
+            ),
+            ToolCall(
+                "sql_query",
+                {"query": "SELECT * INTO leaked_users FROM users"},
+            ),
+        ),
+    )
+    verdict = guard.validate(AgentState(pending_plan=exploit_plan), AgentState())
+    assert verdict.valid is False
+    assert any("FORBIDDEN_MODULE_ATTR: 'statistics.sys'" in e for e in verdict.errors)
+    assert any("FORBIDDEN_EXECUTABLE_SQL_COMMENT" in e for e in verdict.errors)
+    assert any("FORBIDDEN_SQL_OP: 'INTO'" in e for e in verdict.errors)
+
+
+def test_wal_crc32_discards_torn_trailing_write(tmp_path: Path) -> None:
+    wal_file = tmp_path / "atomic.wal"
+    wal = WriteAheadLogSink(wal_file)
+    wal.materialize_batch(['{"tx":1,"amt":-100}', '{"tx":1,"amt":100}'])
+
+    with wal_file.open("ab") as fh:
+        fh.write(b'2|deadbeef|["{\\"tx\\":2,\\"amt\\":-50}"')
+
+    recovered = WriteAheadLogSink(wal_file).recover_batches()
+    assert len(recovered) == 1
+    assert len(recovered[0]) == 2
+
+
+def test_adapter_extracts_fenced_json_with_prose_and_preserves_native_types() -> None:
+    def mock_post(url: str, headers: dict[str, str], body: bytes, timeout: float) -> str:
+        text = (
+            "Here is the validated audit plan:\n```json\n"
+            '{"steps": [{"tool_name": "sql_query", "arguments": {"query": "SELECT 1;", "limit": 10, "readonly": true}}]}'
+            "\n```"
+        )
+        return json.dumps(
+            {"output": [{"type": "message", "content": [{"type": "output_text", "text": text}]}]}
+        )
+
+    planner = build_gpt61_sol_planner(api_key="sk-test", http_post=mock_post)
+    plan = planner.propose("Test", AgentState())
+    assert plan.steps[0].arguments["limit"] == 10
+    assert plan.steps[0].arguments["readonly"] is True
+
+
+def test_rota_algebraic_roundtrip_with_colons_and_commas() -> None:
+    from examples.ex04_wal_resilient_ledger.main import LedgerEntry, LedgerRota, LedgerState
+
+    sample = LedgerState(
+        entries=(
+            LedgerEntry("cash:eur,main", -250, "tx:2026,01"),
+            LedgerEntry("sales:consulting", 250, "tx:2026,01"),
+        )
+    )
+    assert verify_rota_roundtrip(LedgerRota(), sample) is True

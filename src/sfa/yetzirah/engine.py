@@ -107,7 +107,7 @@ class ZeroGCBuffer:
 
 
 class SephiroticEngine(Generic[S, I]):
-    """Motor Sefirotico Determinista con I/O libre de lock y commit atomico en Tiferet."""
+    """Motor Sefirotico Determinista con CAS optimista real y commit atomico en Tiferet."""
 
     def __init__(
         self,
@@ -117,71 +117,103 @@ class SephiroticEngine(Generic[S, I]):
         shin_reconciler: ShinReconciler[S] | None = None,
         max_reconciliation_steps: int = 3,
         max_history: int = 1000,
+        max_cas_retries: int = 8,
         on_commit: Callable[[S], S] | None = None,
+        before_commit: Callable[[S], None] | None = None,
+        on_undo: Callable[[S], None] | None = None,
     ) -> None:
         if max_history <= 0:
             raise ValueError("max_history debe ser mayor que cero.")
+        if max_cas_retries <= 0:
+            raise ValueError("max_cas_retries debe ser mayor que cero.")
         self._tiferet_state: S = initial_state
+        self._version: int = 0
         self._hod_history: collections.deque[S] = collections.deque(maxlen=max_history)
         self._lock = threading.RLock()
         self._jesed = jesed_mutate
         self._guevura = guevura_validate
         self._shin = shin_reconciler
         self._max_steps = max_reconciliation_steps
+        self._max_cas_retries = max_cas_retries
         self._on_commit = on_commit
+        self._before_commit = before_commit
+        self._on_undo = on_undo
 
     @property
     def state(self) -> S:
         with self._lock:
             return self._tiferet_state
 
-    def dispatch(self, intent: I, daat_context: dict[str, object] | None = None) -> bool:
+    @property
+    def version(self) -> int:
+        with self._lock:
+            return self._version
+
+    def dispatch_result(
+        self,
+        intent: I,
+        daat_context: dict[str, object] | None = None,
+    ) -> tuple[bool, S]:
+        """Despacha una intencion con control de concurrencia optimista (CAS) real."""
         token = DAAT_ABYSS_BUS.set(daat_context if daat_context is not None else {})
         try:
-            with self._lock:
-                base_state = self._tiferet_state
+            for _cas_attempt in range(self._max_cas_retries):
+                with self._lock:
+                    base_state = self._tiferet_state
+                    expected_version = self._version
 
-            # Ejecucion fuera del lock para no bloquear lecturas ni otros hilos durante llamadas LLM/I/O
-            candidate = self._jesed(base_state, intent)
-            accepted_candidate: S | None = None
+                candidate = self._jesed(base_state, intent)
+                accepted_candidate: S | None = None
 
-            for attempt in range(1, self._max_steps + 1):
-                verdict = self._guevura(candidate, base_state)
-                if verdict.valid:
-                    accepted_candidate = candidate
-                    break
-                if self._shin is not None and attempt < self._max_steps:
-                    candidate = self._shin.assimilate_entropy(
-                        candidate, list(verdict.errors), attempt
+                for attempt in range(1, self._max_steps + 1):
+                    verdict = self._guevura(candidate, base_state)
+                    if verdict.valid:
+                        accepted_candidate = candidate
+                        break
+                    if self._shin is not None and attempt < self._max_steps:
+                        candidate = self._shin.assimilate_entropy(
+                            candidate, list(verdict.errors), attempt
+                        )
+                    else:
+                        break
+
+                if accepted_candidate is None:
+                    return False, self.state
+
+                with self._lock:
+                    if self._version != expected_version:
+                        continue
+                    committed = (
+                        self._on_commit(accepted_candidate)
+                        if self._on_commit is not None
+                        else accepted_candidate
                     )
-                else:
-                    break
+                    if self._before_commit is not None:
+                        self._before_commit(committed)
+                    self._hod_history.append(self._tiferet_state)
+                    self._tiferet_state = committed
+                    self._version += 1
+                    return True, committed
 
-            if accepted_candidate is None:
-                return False
-
-            # Commit atomico con revalidacion optimista frente al estado actual en Tiferet
-            with self._lock:
-                if self._tiferet_state != base_state:
-                    recheck = self._guevura(accepted_candidate, self._tiferet_state)
-                    if not recheck.valid:
-                        return False
-                committed = (
-                    self._on_commit(accepted_candidate)
-                    if self._on_commit is not None
-                    else accepted_candidate
-                )
-                self._hod_history.append(self._tiferet_state)
-                self._tiferet_state = committed
-                return True
+            return False, self.state
         finally:
             DAAT_ABYSS_BUS.reset(token)
+
+    def dispatch(self, intent: I, daat_context: dict[str, object] | None = None) -> bool:
+        accepted, _ = self.dispatch_result(intent, daat_context=daat_context)
+        return accepted
 
     def undo(self) -> bool:
         with self._lock:
             if not self._hod_history:
                 return False
-            self._tiferet_state = self._hod_history.pop()
+            previous_state = self._hod_history.pop()
+            if self._before_commit is not None:
+                self._before_commit(previous_state)
+            self._tiferet_state = previous_state
+            self._version += 1
+            if self._on_undo is not None:
+                self._on_undo(previous_state)
             return True
 
 

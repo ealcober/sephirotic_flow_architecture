@@ -24,16 +24,19 @@ class DoubleEntryPlanRule:
         for idx, step in enumerate(plan.steps):
             if step.tool_name != "post_ledger_entry":
                 continue
-            tx_id = step.arguments.get("transaction_id", "").strip()
-            account = step.arguments.get("account", "").strip()
+            tx_id = str(step.arguments.get("transaction_id", "")).strip()
+            account = str(step.arguments.get("account", "")).strip()
             raw_amount = step.arguments.get("amount", "")
 
             if not tx_id or not account:
                 errors.append(f"STEP[{idx}] MISSING_LEDGER_FIELDS")
                 continue
             tx_ids.add(tx_id)
+            if isinstance(raw_amount, bool):
+                errors.append(f"STEP[{idx}] INVALID_AMOUNT: {raw_amount!r}")
+                continue
             try:
-                amount = int(raw_amount)
+                amount = int(str(raw_amount))
             except ValueError:
                 errors.append(f"STEP[{idx}] INVALID_AMOUNT: {raw_amount!r}")
                 continue
@@ -105,18 +108,20 @@ class WalLedgerPlanSink(MaljutSink[AgentPlan]):
         self.persisted_count = 0
 
     def materialize(self, view_model: AgentPlan) -> None:
-        for step in view_model.steps:
-            record = json.dumps(
+        batch = [
+            json.dumps(
                 {
-                    "transaction_id": step.arguments["transaction_id"],
-                    "account": step.arguments["account"],
-                    "amount": int(step.arguments["amount"]),
+                    "transaction_id": str(step.arguments["transaction_id"]),
+                    "account": str(step.arguments["account"]),
+                    "amount": int(str(step.arguments["amount"])),
                     "reasoning": step.reasoning,
                 },
                 sort_keys=True,
             )
-            self._wal.materialize(record)
-            self.persisted_count += 1
+            for step in view_model.steps
+        ]
+        self._wal.materialize_batch(batch)
+        self.persisted_count += len(batch)
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,9 +180,7 @@ def run_hybrid_pipeline(
 
     balances: dict[str, int] = {}
     if wal_path.exists():
-        for line in wal_path.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
+        for line in WriteAheadLogSink(wal_path).recover_records():
             item = json.loads(line)
             acct = str(item["account"])
             balances[acct] = balances.get(acct, 0) + int(item["amount"])

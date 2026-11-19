@@ -59,7 +59,7 @@ def _record_approved_plan(state: AgentState) -> AgentState:
 
 
 class SwarmOrchestrator:
-    """Orquestador Sefirotico para Enjambres Multi-Agente con Tool Calling seguro."""
+    """Orquestador Sefirotico thread-safe para Enjambres Multi-Agente con Tool Calling seguro."""
     def __init__(
         self,
         planner: LLMPlanner,
@@ -91,13 +91,14 @@ class SwarmOrchestrator:
         )
 
     def execute_goal(self, goal: str, daat_context: dict[str, object] | None = None) -> bool:
-        accepted = self._engine.dispatch(goal, daat_context=daat_context)
-        current_state = self._engine.state
-        if not accepted or current_state.pending_plan is None:
+        accepted, committed_state = self._engine.dispatch_result(
+            goal, daat_context=daat_context
+        )
+        if not accepted or committed_state.pending_plan is None:
             return False
 
         if self._maljut is not None:
-            self._maljut.materialize(current_state.pending_plan)
+            self._maljut.materialize(committed_state.pending_plan)
         return True
 
     def rollback(self) -> bool:

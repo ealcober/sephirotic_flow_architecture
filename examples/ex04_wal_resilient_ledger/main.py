@@ -105,9 +105,7 @@ def replay(path: Path) -> LedgerState:
     entries: list[LedgerEntry] = []
     if not path.exists():
         return LedgerState()
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line:
-            continue
+    for line in WriteAheadLogSink(path).recover_records():
         raw = json.loads(line)
         entries.append(
             LedgerEntry(
@@ -135,8 +133,7 @@ def run_demo(log_path: Path) -> tuple[LedgerState, YesodView]:
 
     # 2. Transaccion atomica de partida doble aprobada y persistida en Maljut
     if engine.dispatch(LedgerIntent((debit, credit), "apply")):
-        for entry in (debit, credit):
-            wal.materialize(serialize(entry))
+        wal.materialize_batch([serialize(debit), serialize(credit)])
 
     rehydrated = replay(log_path)
     view = project_yesod(rehydrated)

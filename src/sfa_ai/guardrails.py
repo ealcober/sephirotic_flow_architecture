@@ -28,11 +28,77 @@ class ToolAllowlistGuard:
 
 
 class AstCodeSafetyGuard:
-    """Analizador AST basado en lista blanca estricta de modulos, builtins y atributos."""
+    """Analizador AST basado en lista blanca estricta de modulos, atributos y llamadas."""
 
-    ALLOWED_MODULES = frozenset(
-        {"math", "datetime", "json", "statistics", "decimal", "itertools"}
-    )
+    ALLOWED_MODULE_ATTRS: dict[str, frozenset[str]] = {
+        "math": frozenset(
+            {
+                "ceil",
+                "comb",
+                "cos",
+                "e",
+                "exp",
+                "fabs",
+                "floor",
+                "gcd",
+                "isclose",
+                "isfinite",
+                "isnan",
+                "log",
+                "log10",
+                "log2",
+                "perm",
+                "pi",
+                "pow",
+                "sin",
+                "sqrt",
+                "tan",
+                "trunc",
+            }
+        ),
+        "statistics": frozenset(
+            {
+                "fmean",
+                "geometric_mean",
+                "harmonic_mean",
+                "mean",
+                "median",
+                "median_high",
+                "median_low",
+                "mode",
+                "multimode",
+                "pstdev",
+                "pvariance",
+                "quantiles",
+                "stdev",
+                "variance",
+            }
+        ),
+        "decimal": frozenset(
+            {
+                "Decimal",
+                "ROUND_DOWN",
+                "ROUND_HALF_DOWN",
+                "ROUND_HALF_EVEN",
+                "ROUND_HALF_UP",
+                "ROUND_UP",
+            }
+        ),
+        "json": frozenset({"dumps", "loads"}),
+        "datetime": frozenset({"date", "datetime", "time", "timedelta", "timezone"}),
+        "itertools": frozenset(
+            {
+                "accumulate",
+                "chain",
+                "combinations",
+                "islice",
+                "permutations",
+                "product",
+                "zip_longest",
+            }
+        ),
+    }
+
     ALLOWED_BUILTINS = frozenset(
         {
             "abs",
@@ -60,6 +126,53 @@ class AstCodeSafetyGuard:
             "zip",
         }
     )
+
+    SAFE_VALUE_METHODS = frozenset(
+        {
+            "add",
+            "append",
+            "capitalize",
+            "clear",
+            "copy",
+            "count",
+            "endswith",
+            "extend",
+            "find",
+            "format",
+            "get",
+            "index",
+            "insert",
+            "isalnum",
+            "isalpha",
+            "isdigit",
+            "islower",
+            "isoformat",
+            "isspace",
+            "isupper",
+            "items",
+            "join",
+            "keys",
+            "lower",
+            "lstrip",
+            "pop",
+            "quantize",
+            "remove",
+            "replace",
+            "reverse",
+            "rstrip",
+            "sort",
+            "split",
+            "splitlines",
+            "startswith",
+            "strftime",
+            "strip",
+            "title",
+            "update",
+            "upper",
+            "values",
+        }
+    )
+
     FORBIDDEN_ATTRS = frozenset(
         {
             "gi_frame",
@@ -78,15 +191,20 @@ class AstCodeSafetyGuard:
         }
     )
 
+    MAX_EXPONENT = 1000
+    MAX_REPEAT_FACTOR = 100_000
+
     def __init__(
         self,
         code_tool_name: str = "python_exec",
-        allowed_modules: frozenset[str] | None = None,
+        allowed_module_attrs: dict[str, frozenset[str]] | None = None,
         allowed_builtins: frozenset[str] | None = None,
     ) -> None:
         self._tool = code_tool_name
-        self._allowed_modules = (
-            allowed_modules if allowed_modules is not None else self.ALLOWED_MODULES
+        self._module_attrs = (
+            allowed_module_attrs
+            if allowed_module_attrs is not None
+            else self.ALLOWED_MODULE_ATTRS
         )
         self._allowed_builtins = (
             allowed_builtins if allowed_builtins is not None else self.ALLOWED_BUILTINS
@@ -97,7 +215,7 @@ class AstCodeSafetyGuard:
         for idx, step in enumerate(plan.steps):
             if step.tool_name != self._tool:
                 continue
-            code = step.arguments.get("code", "")
+            code = str(step.arguments.get("code", ""))
             errors.extend(self._inspect_ast(code, idx))
         return errors
 
@@ -107,6 +225,8 @@ class AstCodeSafetyGuard:
         except SyntaxError as exc:
             return [f"STEP[{step_idx}] AST_SYNTAX_ERROR: {exc.msg}"]
 
+        imported_modules: dict[str, str] = {}
+        imported_symbols: set[str] = set()
         defined_funcs: set[str] = {
             node.name
             for node in ast.walk(tree)
@@ -115,45 +235,113 @@ class AstCodeSafetyGuard:
         violations: list[str] = []
 
         for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
+            if isinstance(node, ast.While):
+                violations.append(f"STEP[{step_idx}] FORBIDDEN_UNBOUNDED_LOOP: 'while'")
+
+            elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
+                if isinstance(node.right, ast.Constant) and isinstance(
+                    node.right.value, (int, float)
+                ):
+                    if abs(node.right.value) > self.MAX_EXPONENT:
+                        violations.append(
+                            f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_EXPONENT: {node.right.value}"
+                        )
+                elif isinstance(node.right, ast.BinOp):
+                    violations.append(
+                        f"STEP[{step_idx}] FORBIDDEN_NESTED_EXPONENT"
+                    )
+
+            elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
+                for operand in (node.left, node.right):
+                    if (
+                        isinstance(operand, ast.Constant)
+                        and isinstance(operand.value, int)
+                        and abs(operand.value) > self.MAX_REPEAT_FACTOR
+                    ):
+                        violations.append(
+                            f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_ALLOCATION: {operand.value}"
+                        )
+
+            elif isinstance(node, ast.Import):
                 for alias in node.names:
                     root_mod = alias.name.split(".")[0]
-                    if root_mod not in self._allowed_modules:
+                    if root_mod not in self._module_attrs:
                         violations.append(
                             f"STEP[{step_idx}] FORBIDDEN_IMPORT: '{root_mod}'"
                         )
+                    else:
+                        bound_name = alias.asname if alias.asname else root_mod
+                        imported_modules[bound_name] = root_mod
+
             elif isinstance(node, ast.ImportFrom):
                 if node.module is None:
                     violations.append(f"STEP[{step_idx}] FORBIDDEN_RELATIVE_IMPORT")
-                else:
-                    root_mod = node.module.split(".")[0]
-                    if root_mod not in self._allowed_modules:
+                    continue
+                root_mod = node.module.split(".")[0]
+                if root_mod not in self._module_attrs:
+                    violations.append(
+                        f"STEP[{step_idx}] FORBIDDEN_IMPORT: '{root_mod}'"
+                    )
+                    continue
+                allowed_members = self._module_attrs[root_mod]
+                for alias in node.names:
+                    if alias.name == "*" or alias.name not in allowed_members:
                         violations.append(
-                            f"STEP[{step_idx}] FORBIDDEN_IMPORT: '{root_mod}'"
+                            f"STEP[{step_idx}] FORBIDDEN_MODULE_ATTR: '{root_mod}.{alias.name}'"
                         )
+                    else:
+                        bound_sym = alias.asname if alias.asname else alias.name
+                        imported_symbols.add(bound_sym)
+
             elif isinstance(node, ast.Attribute):
                 if node.attr.startswith("__") or node.attr in self.FORBIDDEN_ATTRS:
                     violations.append(
                         f"STEP[{step_idx}] FORBIDDEN_DUNDER_ATTR: '{node.attr}'"
                     )
-            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-                func_name = node.func.id
-                if (
-                    func_name not in self._allowed_builtins
-                    and func_name not in defined_funcs
-                ):
+                elif isinstance(node.value, ast.Name) and node.value.id in imported_modules:
+                    mod_name = imported_modules[node.value.id]
+                    if node.attr not in self._module_attrs[mod_name]:
+                        violations.append(
+                            f"STEP[{step_idx}] FORBIDDEN_MODULE_ATTR: '{mod_name}.{node.attr}'"
+                        )
+                elif isinstance(node.value, ast.Attribute):
                     violations.append(
-                        f"STEP[{step_idx}] FORBIDDEN_CALL: '{func_name}'"
+                        f"STEP[{step_idx}] FORBIDDEN_CHAINED_ATTRIBUTE: '{node.attr}'"
                     )
+
+            elif isinstance(node, ast.Call):
+                if isinstance(node.func, ast.Name):
+                    func_name = node.func.id
+                    if (
+                        func_name not in self._allowed_builtins
+                        and func_name not in imported_symbols
+                        and func_name not in defined_funcs
+                    ):
+                        violations.append(
+                            f"STEP[{step_idx}] FORBIDDEN_CALL: '{func_name}'"
+                        )
+                elif isinstance(node.func, ast.Attribute):
+                    receiver = node.func.value
+                    method_name = node.func.attr
+                    if isinstance(receiver, ast.Name) and receiver.id in imported_modules:
+                        pass
+                    elif method_name not in self.SAFE_VALUE_METHODS:
+                        violations.append(
+                            f"STEP[{step_idx}] FORBIDDEN_METHOD_CALL: '{method_name}'"
+                        )
+                else:
+                    violations.append(f"STEP[{step_idx}] FORBIDDEN_DYNAMIC_CALL")
+
         return violations
 
 
 class SqlReadOnlyGuard:
-    """Exige consultas SQL de solo lectura (SELECT/WITH/EXPLAIN) sin mutaciones ni funciones de disco."""
+    """Exige consultas SQL de solo lectura (SELECT/WITH/EXPLAIN) sin mutaciones ni funciones peligrosas."""
 
     ALLOWED_PREFIX = re.compile(r"^\s*(SELECT|WITH|EXPLAIN)\b", re.IGNORECASE)
+    MYSQL_EXEC_COMMENT = re.compile(r"/\*!")
     FORBIDDEN_KEYWORDS = re.compile(
-        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|ATTACH|DETACH|PRAGMA|COPY|INTO\s+OUTFILE|INTO\s+DUMPFILE|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_DIR|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|LOAD_EXTENSION|DBLINK|DBLINK_EXEC|LO_IMPORT|LO_EXPORT|LOAD_FILE)\b",
+        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|CALL|DO|SET|LOAD|HANDLER|LOCK|UNLOCK|VACUUM|REINDEX|CLUSTER|REFRESH|ATTACH|DETACH|PRAGMA|COPY|INTO|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_DIR|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|LOAD_EXTENSION|DBLINK|DBLINK_EXEC|LO_IMPORT|LO_EXPORT|LOAD_FILE|FOR\s+UPDATE|FOR\s+SHARE)\b",
         re.IGNORECASE,
     )
     COMMENT_PATTERN = re.compile(r"--.*?$|/\*.*?\*/", re.MULTILINE | re.DOTALL)
@@ -167,7 +355,11 @@ class SqlReadOnlyGuard:
         for idx, step in enumerate(plan.steps):
             if step.tool_name != self._tool:
                 continue
-            raw_query = step.arguments.get("query", "")
+            raw_query = str(step.arguments.get("query", ""))
+            if self.MYSQL_EXEC_COMMENT.search(raw_query):
+                errors.append(f"STEP[{idx}] FORBIDDEN_EXECUTABLE_SQL_COMMENT")
+                continue
+
             no_comments = self.COMMENT_PATTERN.sub(" ", raw_query).strip()
             if not no_comments:
                 errors.append(f"STEP[{idx}] EMPTY_SQL_QUERY")

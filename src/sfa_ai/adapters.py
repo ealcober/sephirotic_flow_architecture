@@ -165,13 +165,25 @@ class OpenAICompatiblePlanner:
 
         raise LLMTransportError("La respuesta del modelo no contiene texto decodificable.")
 
-    def _parse_plan(self, goal: str, raw_text: str) -> AgentPlan:
+    @staticmethod
+    def _extract_json_blob(raw_text: str) -> str:
         cleaned = raw_text.strip()
-        if cleaned.startswith("```"):
-            lines = [
-                line for line in cleaned.splitlines() if not line.strip().startswith("```")
-            ]
-            cleaned = "\n".join(lines).strip()
+        if "```" in cleaned:
+            parts = cleaned.split("```")
+            for idx in range(1, len(parts), 2):
+                block = parts[idx].strip()
+                if block.startswith("json"):
+                    block = block[4:].strip()
+                if block.startswith("{") or block.startswith("["):
+                    return block
+        first_brace = cleaned.find("{")
+        last_brace = cleaned.rfind("}")
+        if first_brace != -1 and last_brace > first_brace:
+            return cleaned[first_brace : last_brace + 1]
+        return cleaned
+
+    def _parse_plan(self, goal: str, raw_text: str) -> AgentPlan:
+        cleaned = self._extract_json_blob(raw_text)
 
         try:
             parsed = json.loads(cleaned)
@@ -198,12 +210,12 @@ class OpenAICompatiblePlanner:
                 raise LLMTransportError(
                     f"Paso invalido en indice {idx}: 'arguments' debe ser objeto."
                 )
-            str_args = {str(k): str(v) for k, v in raw_args.items()}
+            typed_args: dict[str, object] = {str(k): v for k, v in raw_args.items()}
             reasoning = str(item.get("reasoning", ""))
             steps.append(
                 ToolCall(
                     tool_name=raw_name.strip(),
-                    arguments=str_args,
+                    arguments=typed_args,
                     reasoning=reasoning,
                 )
             )
