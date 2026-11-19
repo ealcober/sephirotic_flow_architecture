@@ -129,7 +129,7 @@ For local or air-gapped environments, replace `build_gpt61_sol_planner()` with `
 ### Security & Production Threat Model
 
 * **Application-Layer Guardrails vs. OS Sandboxing:** `AstCodeSafetyGuard` and `SqlReadOnlyGuard` provide deterministic pre-execution filtering at the application boundary to catch unsafe or hallucinated tool calls early. In production environments executing untrusted code or queries, always pair `sfa_ai` with OS/container isolation (e.g., gVisor, Firecracker, `seccomp`) and database-level `READ ONLY` credentials.
-* **Single-Process Shared Memory:** `ZeroGCBuffer` is designed for single-process, low-jitter numeric loops (`float64` / fixed-size primitives). Sharing a `SharedMemory` segment across separate OS processes requires external inter-process synchronization primitives.
+* **Single-Process / Externally-Synchronized Shared Memory:** `ZeroGCBuffer` supports both creator (`create=True`) and consumer (`create=False`) attachment over a contiguous 2D `[levels][10]` `SharedMemory` segment, but does not provide lock-free inter-process atomics; concurrent OS processes sharing a segment must coordinate via external synchronization primitives.
 
 ---
 

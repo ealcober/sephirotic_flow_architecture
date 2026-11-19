@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import sys
 import tempfile
 import threading
 import zlib
@@ -10,10 +11,10 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Generic, Protocol, TypeVar
 
-try:
+if sys.platform == "win32":  # pragma: no cover
+    import msvcrt
+else:
     import fcntl
-except ImportError:  # pragma: no cover
-    fcntl = None  # type: ignore[assignment]
 
 VM = TypeVar("VM", contravariant=True)
 
@@ -37,13 +38,15 @@ def _fsync_directory(directory: Path) -> None:
 
 
 class WriteAheadLogSink:
-    """Write-Ahead Log atomico con LSN, CRC32, flock multi-proceso y compactacion."""
+    """Write-Ahead Log atomico O(1) con LSN, CRC32, lock multi-proceso y compactacion."""
 
     def __init__(self, log_path: Path) -> None:
         self._path = log_path
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._lock_path = log_path.with_name(log_path.name + ".lock")
         self._thread_lock = threading.Lock()
+        self._lsn: int = 0
+        self._known_stat: tuple[int, int] | None = None
         with self._exclusive_file_lock():
             existed = self._path.exists()
             batches, valid_bytes = self._scan_valid_prefix()
@@ -51,17 +54,31 @@ class WriteAheadLogSink:
                 os.truncate(self._path, valid_bytes)
                 _fsync_directory(self._path.parent)
             self._lsn = len(batches)
+            self._refresh_stat_locked()
+
+    def _refresh_stat_locked(self) -> None:
+        if self._path.exists():
+            st = self._path.stat()
+            self._known_stat = (st.st_ino, st.st_size)
+        else:
+            self._known_stat = None
 
     @contextlib.contextmanager
     def _exclusive_file_lock(self) -> Iterator[None]:
         with self._thread_lock:
-            with self._lock_path.open("a", encoding="utf-8") as lock_fh:
-                if fcntl is not None:
+            with self._lock_path.open("a+b") as lock_fh:
+                if sys.platform == "win32":  # pragma: no cover
+                    lock_fh.seek(0)
+                    msvcrt.locking(lock_fh.fileno(), msvcrt.LK_LOCK, 1)
+                else:
                     fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
                 try:
                     yield
                 finally:
-                    if fcntl is not None:
+                    if sys.platform == "win32":  # pragma: no cover
+                        lock_fh.seek(0)
+                        msvcrt.locking(lock_fh.fileno(), msvcrt.LK_UNLCK, 1)
+                    else:
                         fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
 
     def _scan_valid_prefix(self) -> tuple[list[list[str]], int]:
@@ -95,13 +112,20 @@ class WriteAheadLogSink:
         return batches, valid_offset
 
     def materialize_batch(self, records: Sequence[str]) -> int:
-        """Persiste un lote transaccional atomico con checksum CRC32 y fsync."""
+        """Persiste un lote transaccional atomico en O(1) con checksum CRC32 y fsync."""
         payload = json.dumps(list(records), ensure_ascii=False, separators=(",", ":"))
         crc = zlib.crc32(payload.encode("utf-8")) & 0xFFFFFFFF
         with self._exclusive_file_lock():
             is_new_file = not self._path.exists()
-            current_batches, _ = self._scan_valid_prefix()
-            next_lsn = len(current_batches) + 1
+            current_stat: tuple[int, int] | None = None
+            if not is_new_file:
+                st = self._path.stat()
+                current_stat = (st.st_ino, st.st_size)
+            if current_stat != self._known_stat:
+                batches, _ = self._scan_valid_prefix()
+                self._lsn = len(batches)
+
+            next_lsn = self._lsn + 1
             frame = f"{next_lsn}|{crc:08x}|{payload}\n"
             with self._path.open("a", encoding="utf-8") as fh:
                 fh.write(frame)
@@ -110,6 +134,7 @@ class WriteAheadLogSink:
             if is_new_file:
                 _fsync_directory(self._path.parent)
             self._lsn = next_lsn
+            self._refresh_stat_locked()
             return next_lsn
 
     def materialize(self, view_model: str) -> None:
@@ -140,6 +165,7 @@ class WriteAheadLogSink:
                 os.replace(tmp_path, self._path)
                 _fsync_directory(self._path.parent)
                 self._lsn = next_lsn
+                self._refresh_stat_locked()
                 return next_lsn
             except BaseException:
                 if tmp_path.exists():
@@ -150,6 +176,8 @@ class WriteAheadLogSink:
         """Recupera todos los lotes integros descartando escrituras truncadas o corruptas."""
         with self._exclusive_file_lock():
             batches, _ = self._scan_valid_prefix()
+            self._lsn = len(batches)
+            self._refresh_stat_locked()
             return batches
 
     def recover_records(self) -> list[str]:

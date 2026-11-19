@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from dataclasses import replace
 from sfa.assiah.sinks import MaljutSink
 from sfa.yetzirah.engine import SephiroticEngine, get_daat_context
@@ -62,6 +63,24 @@ def _record_approved_plan(state: AgentState) -> AgentState:
     )
 
 
+def _merge_concurrent_agent_state(
+    candidate: AgentState,
+    current_state: AgentState,
+    goal: str,
+) -> AgentState | None:
+    """Combina planes aprobados en paralelo sin descartar llamadas LLM ya validadas."""
+    if candidate.pending_plan is None:
+        return None
+    merged_traces = (
+        current_state.entropy_traces + candidate.entropy_traces
+    )[-MAX_ENTROPY_TRACES:]
+    return AgentState(
+        pending_plan=candidate.pending_plan,
+        approved_plans=current_state.approved_plans,
+        entropy_traces=merged_traces,
+    )
+
+
 class SwarmOrchestrator:
     """Orquestador Sefirotico thread-safe para Enjambres Multi-Agente con Tool Calling seguro."""
     def __init__(
@@ -69,10 +88,13 @@ class SwarmOrchestrator:
         planner: LLMPlanner,
         guard: CompositeGuevuraGuard,
         maljut_sink: MaljutSink[AgentPlan] | None = None,
+        compensate_sink: MaljutSink[AgentPlan] | None = None,
         max_reflection_steps: int = 3,
     ) -> None:
         self._planner = planner
         self._maljut = maljut_sink
+        self._compensate = compensate_sink
+        self._maljut_lock = threading.Lock()
         self._engine = SephiroticEngine[AgentState, str](
             initial_state=AgentState(),
             jesed_mutate=self._jesed_propose,
@@ -80,12 +102,15 @@ class SwarmOrchestrator:
             shin_reconciler=AgentShinReconciler(planner),
             max_reconciliation_steps=max_reflection_steps,
             on_commit=_record_approved_plan,
-            before_commit=self._materialize_before_commit,
+            on_undo=self._compensate_on_undo,
+            merge_on_conflict=_merge_concurrent_agent_state,
         )
 
-    def _materialize_before_commit(self, committed_state: AgentState) -> None:
-        if self._maljut is not None and committed_state.pending_plan is not None:
-            self._maljut.materialize(committed_state.pending_plan)
+    def _compensate_on_undo(self, _previous_state: AgentState) -> None:
+        reverted_plan = self._engine.state.pending_plan
+        if self._compensate is not None and reverted_plan is not None:
+            with self._maljut_lock:
+                self._compensate.materialize(reverted_plan)
 
     @property
     def state(self) -> AgentState:
@@ -100,10 +125,17 @@ class SwarmOrchestrator:
         )
 
     def execute_goal(self, goal: str, daat_context: dict[str, object] | None = None) -> bool:
-        accepted, committed_state = self._engine.dispatch_result(
-            goal, daat_context=daat_context
-        )
-        return accepted and committed_state.pending_plan is not None
+        with self._maljut_lock:
+            outcome = self._engine.dispatch_outcome(goal, daat_context=daat_context)
+            if not outcome.accepted or outcome.state.pending_plan is None:
+                return False
+            if self._maljut is not None:
+                try:
+                    self._maljut.materialize(outcome.state.pending_plan)
+                except BaseException:
+                    self._engine.undo()
+                    raise
+            return True
 
     def rollback(self) -> bool:
         return self._engine.undo()

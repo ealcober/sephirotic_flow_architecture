@@ -503,3 +503,45 @@ def test_blocks_chained_seq_mult_lambda_recursion_nested_range_and_pg_stat() -> 
     assert any("SET_CONFIG" in e for e in verdict.errors)
     assert any("PG_STAT_FILE" in e for e in verdict.errors)
     assert any("PG_LS_WALDIR" in e for e in verdict.errors)
+
+
+def test_blocks_numeric_str_dos_comb_extend_var_nested_loop_and_catalogs_while_allowing_quoted_id() -> None:
+    guard = CompositeGuevuraGuard(
+        rules=(
+            ToolAllowlistGuard(frozenset({"python_exec", "sql_query"})),
+            AstCodeSafetyGuard(),
+            SqlReadOnlyGuard(),
+        )
+    )
+    ok_plan = AgentPlan(
+        goal="Read quoted column",
+        steps=(
+            ToolCall("sql_query", {"query": 'SELECT "set", "select" FROM config WHERE id = 1;'}),
+            ToolCall("python_exec", {"code": "import math\nx = math.comb(10, 3)"}),
+        ),
+    )
+    assert guard.validate(AgentState(pending_plan=ok_plan), AgentState()).valid is True
+
+    bad_plan = AgentPlan(
+        goal="Latest DoS and catalog vectors",
+        steps=(
+            ToolCall("python_exec", {"code": "x = int('9' * 200) ** 32"}),
+            ToolCall("python_exec", {"code": "import decimal\nd = decimal.Decimal('1e99999999')"}),
+            ToolCall("python_exec", {"code": "import math\nc = math.comb(10000, 5000)"}),
+            ToolCall("python_exec", {"code": "a = [1, 2]\na.extend(a)"}),
+            ToolCall("python_exec", {"code": "r = range(10000)\nfor i in r:\n    for j in r:\n        pass"}),
+            ToolCall("sql_query", {"query": "SELECT * FROM pg_shadow;"}),
+            ToolCall("sql_query", {"query": "SELECT lo_unlink(12345);"}),
+            ToolCall("sql_query", {"query": "SELECT pg_reload_conf();"}),
+        ),
+    )
+    verdict = guard.validate(AgentState(pending_plan=bad_plan), AgentState())
+    assert verdict.valid is False
+    assert any("FORBIDDEN_DYNAMIC_NUMERIC_CONVERSION" in e for e in verdict.errors)
+    assert any("FORBIDDEN_EXCESSIVE_DECIMAL_EXPONENT" in e for e in verdict.errors)
+    assert any("FORBIDDEN_COMBINATORIAL_BOUND" in e for e in verdict.errors)
+    assert any("FORBIDDEN_SELF_REFERENTIAL_MUTATION" in e for e in verdict.errors)
+    assert any("FORBIDDEN_DYNAMIC_NESTED_ITERABLE" in e for e in verdict.errors)
+    assert any("PG_SHADOW" in e for e in verdict.errors)
+    assert any("LO_UNLINK" in e for e in verdict.errors)
+    assert any("PG_RELOAD_CONF" in e for e in verdict.errors)

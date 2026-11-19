@@ -202,6 +202,10 @@ class AstCodeSafetyGuard:
     MAX_EXPONENT = 32
     MAX_SHIFT = 32
     MAX_INT_VALUE = 10_000
+    MAX_STRING_LITERAL_LEN = 256
+    MAX_NUMERIC_STR_LEN = 18
+    MAX_DECIMAL_EXPONENT = 12
+    MAX_COMBINATORIAL_N = 64
     MAX_NESTED_RANGE = 250
     MAX_REPEAT_FACTOR = 1_000
     MAX_LOOP_NESTING = 2
@@ -290,22 +294,27 @@ class AstCodeSafetyGuard:
         lambda_counter = 0
 
         def check_iter_bounds(iter_node: ast.AST, depth: int) -> None:
+            if depth < 2:
+                return
             if (
-                depth >= 2
-                and isinstance(iter_node, ast.Call)
-                and isinstance(iter_node.func, ast.Name)
-                and iter_node.func.id == "range"
+                not isinstance(iter_node, ast.Call)
+                or not isinstance(iter_node.func, ast.Name)
+                or iter_node.func.id != "range"
             ):
-                for arg in iter_node.args:
-                    if isinstance(arg, ast.Constant) and isinstance(arg.value, int):
-                        if abs(arg.value) > self.MAX_NESTED_RANGE:
-                            violations.append(
-                                f"STEP[{step_idx}] FORBIDDEN_NESTED_RANGE_LIMIT: {arg.value}"
-                            )
-                    else:
+                violations.append(
+                    f"STEP[{step_idx}] FORBIDDEN_DYNAMIC_NESTED_ITERABLE"
+                )
+                return
+            for arg in iter_node.args:
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, int):
+                    if abs(arg.value) > self.MAX_NESTED_RANGE:
                         violations.append(
-                            f"STEP[{step_idx}] FORBIDDEN_DYNAMIC_NESTED_RANGE"
+                            f"STEP[{step_idx}] FORBIDDEN_NESTED_RANGE_LIMIT: {arg.value}"
                         )
+                else:
+                    violations.append(
+                        f"STEP[{step_idx}] FORBIDDEN_DYNAMIC_NESTED_RANGE"
+                    )
 
         def visit(node: ast.AST, loop_depth: int, current_fn: str | None) -> None:
             nonlocal lambda_counter
@@ -392,6 +401,30 @@ class AstCodeSafetyGuard:
 
         return violations
 
+    def _validate_numeric_constructor(
+        self,
+        ctor_name: str,
+        call_node: ast.Call,
+        step_idx: int,
+    ) -> list[str]:
+        if not call_node.args:
+            return []
+        arg0 = call_node.args[0]
+        if isinstance(arg0, ast.Constant):
+            if isinstance(arg0.value, (int, float)):
+                return []
+            if isinstance(arg0.value, str):
+                stripped = arg0.value.strip()
+                if len(stripped) > self.MAX_NUMERIC_STR_LEN:
+                    return [f"STEP[{step_idx}] FORBIDDEN_LARGE_NUMERIC_STRING: '{ctor_name}'"]
+                exp_match = re.search(r"[eE]([+-]?\d+)", stripped)
+                if exp_match and abs(int(exp_match.group(1))) > self.MAX_DECIMAL_EXPONENT:
+                    return [f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_DECIMAL_EXPONENT"]
+                return []
+        if ctor_name in {"int", "float"} and not self._is_sequence_expr(arg0, set()):
+            return []
+        return [f"STEP[{step_idx}] FORBIDDEN_DYNAMIC_NUMERIC_CONVERSION: '{ctor_name}'"]
+
     def _inspect_ast(self, code: str, step_idx: int) -> list[str]:
         try:
             tree = ast.parse(code)
@@ -399,7 +432,7 @@ class AstCodeSafetyGuard:
             return [f"STEP[{step_idx}] AST_SYNTAX_ERROR: {exc.msg}"]
 
         imported_modules: dict[str, str] = {}
-        imported_symbols: set[str] = set()
+        imported_symbols: dict[str, str] = {}
         seq_vars = self._collect_sequence_vars(tree)
         defined_funcs: set[str] = {
             node.name
@@ -412,10 +445,23 @@ class AstCodeSafetyGuard:
             if isinstance(node, ast.While):
                 violations.append(f"STEP[{step_idx}] FORBIDDEN_UNBOUNDED_LOOP: 'while'")
 
-            elif isinstance(node, ast.Constant) and isinstance(node.value, int):
-                if abs(node.value) > self.MAX_INT_VALUE:
+            elif isinstance(node, ast.AugAssign):
+                if isinstance(node.target, ast.Name) and node.target.id in seq_vars:
+                    violations.append(
+                        f"STEP[{step_idx}] FORBIDDEN_SEQUENCE_AUGASSIGN: '{node.target.id}'"
+                    )
+
+            elif isinstance(node, ast.Constant):
+                if isinstance(node.value, int) and abs(node.value) > self.MAX_INT_VALUE:
                     violations.append(
                         f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_CONSTANT: {node.value}"
+                    )
+                elif (
+                    isinstance(node.value, (str, bytes))
+                    and len(node.value) > self.MAX_STRING_LITERAL_LEN
+                ):
+                    violations.append(
+                        f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_STRING_LITERAL"
                     )
 
             elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
@@ -429,17 +475,20 @@ class AstCodeSafetyGuard:
                     elif (
                         isinstance(node.left, ast.Constant)
                         and isinstance(node.left.value, (int, float))
-                        and abs(node.left.value) > 1
-                        and node.right.value > 0
                     ):
-                        try:
-                            evaluated = abs(node.left.value) ** node.right.value
-                        except OverflowError:
-                            evaluated = self.MAX_INT_VALUE + 1
-                        if evaluated > self.MAX_INT_VALUE:
-                            violations.append(
-                                f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_EXPONENT_VALUE"
-                            )
+                        if abs(node.left.value) > 1 and node.right.value > 0:
+                            try:
+                                evaluated = abs(node.left.value) ** node.right.value
+                            except OverflowError:
+                                evaluated = self.MAX_INT_VALUE + 1
+                            if evaluated > self.MAX_INT_VALUE:
+                                violations.append(
+                                    f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_EXPONENT_VALUE"
+                                )
+                    else:
+                        violations.append(
+                            f"STEP[{step_idx}] FORBIDDEN_NON_LITERAL_POWER_BASE"
+                        )
                 else:
                     violations.append(
                         f"STEP[{step_idx}] FORBIDDEN_DYNAMIC_EXPONENT"
@@ -521,7 +570,7 @@ class AstCodeSafetyGuard:
                         )
                     else:
                         bound_sym = alias.asname if alias.asname else alias.name
-                        imported_symbols.add(bound_sym)
+                        imported_symbols[bound_sym] = f"{root_mod}.{alias.name}"
 
             elif isinstance(node, ast.Attribute):
                 if node.attr.startswith("__") or node.attr in self.FORBIDDEN_ATTRS:
@@ -546,7 +595,25 @@ class AstCodeSafetyGuard:
             elif isinstance(node, ast.Call):
                 if isinstance(node.func, ast.Name):
                     func_name = node.func.id
-                    if (
+                    if func_name in {"int", "float"}:
+                        violations.extend(
+                            self._validate_numeric_constructor(func_name, node, step_idx)
+                        )
+                    elif imported_symbols.get(func_name) == "decimal.Decimal":
+                        violations.extend(
+                            self._validate_numeric_constructor("Decimal", node, step_idx)
+                        )
+                    elif imported_symbols.get(func_name) in {"math.comb", "math.perm"}:
+                        for arg in node.args:
+                            if not (
+                                isinstance(arg, ast.Constant)
+                                and isinstance(arg.value, int)
+                                and 0 <= arg.value <= self.MAX_COMBINATORIAL_N
+                            ):
+                                violations.append(
+                                    f"STEP[{step_idx}] FORBIDDEN_COMBINATORIAL_BOUND"
+                                )
+                    elif (
                         func_name not in self._allowed_builtins
                         and func_name not in imported_symbols
                         and func_name not in defined_funcs
@@ -558,11 +625,37 @@ class AstCodeSafetyGuard:
                     receiver = node.func.value
                     method_name = node.func.attr
                     if isinstance(receiver, ast.Name) and receiver.id in imported_modules:
-                        pass
+                        mod_name = imported_modules[receiver.id]
+                        if mod_name == "decimal" and method_name == "Decimal":
+                            violations.extend(
+                                self._validate_numeric_constructor("Decimal", node, step_idx)
+                            )
+                        elif mod_name == "math" and method_name in {"comb", "perm"}:
+                            for arg in node.args:
+                                if not (
+                                    isinstance(arg, ast.Constant)
+                                    and isinstance(arg.value, int)
+                                    and 0 <= arg.value <= self.MAX_COMBINATORIAL_N
+                                ):
+                                    violations.append(
+                                        f"STEP[{step_idx}] FORBIDDEN_COMBINATORIAL_BOUND"
+                                    )
                     elif method_name not in self.SAFE_VALUE_METHODS:
                         violations.append(
                             f"STEP[{step_idx}] FORBIDDEN_METHOD_CALL: '{method_name}'"
                         )
+                    elif (
+                        method_name in {"extend", "append", "insert", "update"}
+                        and isinstance(receiver, ast.Name)
+                    ):
+                        for arg in node.args:
+                            if any(
+                                isinstance(sub, ast.Name) and sub.id == receiver.id
+                                for sub in ast.walk(arg)
+                            ):
+                                violations.append(
+                                    f"STEP[{step_idx}] FORBIDDEN_SELF_REFERENTIAL_MUTATION: '{receiver.id}.{method_name}'"
+                                )
                 else:
                     violations.append(f"STEP[{step_idx}] FORBIDDEN_DYNAMIC_CALL")
 
@@ -570,12 +663,12 @@ class AstCodeSafetyGuard:
 
 
 class SqlReadOnlyGuard:
-    """Exige consultas SQL SELECT/WITH no recursivas con escaner lexico estricto."""
+    """Exige consultas SQL SELECT/WITH no recursivas neutralizando literales e identificadores entrecomillados."""
 
     ALLOWED_PREFIX = re.compile(r"^\s*(SELECT|WITH)\b", re.IGNORECASE)
     DOLLAR_QUOTE_PATTERN = re.compile(r"\$\$|\$[A-Za-z_][A-Za-z0-9_]*\$")
     FORBIDDEN_KEYWORDS = re.compile(
-        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|CALL|DO|SET|SET_CONFIG|LOAD|HANDLER|LOCK|UNLOCK|VACUUM|REINDEX|CLUSTER|REFRESH|ATTACH|DETACH|PRAGMA|COPY|INTO|EXPLAIN|ANALYZE|RECURSIVE|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_\w+|PG_STAT_\w+|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_SLEEP|SLEEP|BENCHMARK|RANDOMBLOB|ZEROBLOB|GENERATE_SERIES|DBMS_LOCK|LOAD_EXTENSION|DBLINK|DBLINK_EXEC|LO_IMPORT|LO_EXPORT|LO_GET|LO_PUT|LO_FROM_BYTEA|LOAD_FILE|QUERY_TO_XML|XMLTABLE|FOR\s+UPDATE|FOR\s+SHARE)\b",
+        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|CALL|DO|SET|SET_CONFIG|LOAD|HANDLER|LOCK|UNLOCK|VACUUM|REINDEX|CLUSTER|REFRESH|ATTACH|DETACH|PRAGMA|COPY|INTO|EXPLAIN|ANALYZE|RECURSIVE|PG_SHADOW|PG_AUTHID|PG_ROLES|PG_USER|PG_HBA_FILE_RULES|PG_FILE_SETTINGS|PG_SETTINGS|SQLITE_MASTER|SQLITE_SCHEMA|SQLITE_TEMP_MASTER|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_\w+|PG_STAT_\w+|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_RELOAD_CONF|PG_ROTATE_LOGFILE|PG_CREATE_RESTORE_POINT|PG_SWITCH_WAL|PG_START_BACKUP|PG_STOP_BACKUP|PG_SLEEP|SLEEP|BENCHMARK|RANDOMBLOB|ZEROBLOB|GENERATE_SERIES|DBMS_LOCK|LOAD_EXTENSION|DBLINK|DBLINK_EXEC|LO_IMPORT|LO_EXPORT|LO_UNLINK|LO_GET|LO_PUT|LO_FROM_BYTEA|LOAD_FILE|QUERY_TO_XML|XMLTABLE|FOR\s+UPDATE|FOR\s+SHARE)\b",
         re.IGNORECASE,
     )
 
@@ -613,6 +706,23 @@ class SqlReadOnlyGuard:
                     i += 1
                 if not closed:
                     return None, "UNCLOSED_SQL_STRING_LITERAL"
+                continue
+
+            if ch == '"':
+                out.append('""')
+                i += 1
+                closed = False
+                while i < n:
+                    if raw_query[i] == '"':
+                        if i + 1 < n and raw_query[i + 1] == '"':
+                            i += 2
+                            continue
+                        i += 1
+                        closed = True
+                        break
+                    i += 1
+                if not closed:
+                    return None, "UNCLOSED_SQL_QUOTED_IDENTIFIER"
                 continue
 
             if ch == "-" and nxt == "-":

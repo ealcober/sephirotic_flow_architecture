@@ -178,6 +178,7 @@ class SephiroticEngine(Generic[S, I]):
         before_commit: Callable[[S], None] | None = None,
         on_undo: Callable[[S], None] | None = None,
         rota_codec: RotaPath[S, str] | None = None,
+        merge_on_conflict: Callable[[S, S, I], S | None] | None = None,
     ) -> None:
         if not validate_topology_axioms():
             raise RuntimeError("Axiomas topologicos SFA inconsistentes.")
@@ -199,6 +200,7 @@ class SephiroticEngine(Generic[S, I]):
         self._on_commit = on_commit
         self._before_commit = before_commit
         self._on_undo = on_undo
+        self._merge_on_conflict = merge_on_conflict
 
     def _encode_snapshot(self, state: S) -> S | str:
         if self._rota_codec is not None:
@@ -259,10 +261,21 @@ class SephiroticEngine(Generic[S, I]):
                         )
 
                 with self._lock:
+                    candidate_to_commit = accepted_candidate
                     if self._version != expected_version:
-                        continue
+                        if self._merge_on_conflict is None:
+                            continue
+                        merged = self._merge_on_conflict(
+                            accepted_candidate, self._tiferet_state, intent
+                        )
+                        if merged is None:
+                            continue
+                        recheck = self._guevura(merged, self._tiferet_state)
+                        if not recheck.valid:
+                            continue
+                        candidate_to_commit = merged
                     committed = (
-                        self._on_commit(accepted_candidate)
+                        self._on_commit(candidate_to_commit)
                         if self._on_commit is not None
                         else accepted_candidate
                     )
