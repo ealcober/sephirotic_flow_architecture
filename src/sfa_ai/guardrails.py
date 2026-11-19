@@ -26,24 +26,56 @@ class ToolAllowlistGuard:
         return errors
 
 
-class AstCodeSafetyGuard:
-    """Analizador AST estatico para codigo Python propuesto por agentes."""
-    FORBIDDEN_MODULES = frozenset(
-        {"os", "subprocess", "sys", "shutil", "socket", "pathlib", "ctypes"}
-    )
-    FORBIDDEN_CALLS = frozenset({"eval", "exec", "__import__", "open", "compile"})
+    class AstCodeSafetyGuard:
+        # Cambio a allowlist: solo paquetes puros
+        ALLOWED_MODULES = frozenset({"math", "datetime", "json", "re", "statistics", "decimal", "itertools"})
+        
+        def __init__(self, code_tool_name: str = "python_exec") -> None:
+            self._tool = code_tool_name
 
-    def __init__(self, code_tool_name: str = "python_exec") -> None:
-        self._tool = code_tool_name
+        def check_plan(self, plan: AgentPlan) -> list[str]:
+            errors: list[str] = []
+            for idx, step in enumerate(plan.steps):
+                if step.tool_name != self._tool:
+                    continue
+                try:
+                    tree = ast.parse(step.arguments.get("code", ""))
+                except SyntaxError as exc:
+                    errors.append(f"STEP[{idx}] AST_SYNTAX_ERROR: {exc.msg}")
+                    continue
+                for node in ast.walk(tree):
+                    # 1. Bloquear importaciones fuera de allowlist
+                    if isinstance(node, (ast.Import, ast.ImportFrom)):
+                        for alias in node.names:
+                            base = alias.name.split(".")[0]
+                            if base not in self.ALLOWED_MODULES:
+                                errors.append(f"STEP[{idx}] FORBIDDEN_IMPORT: '{base}'")
+                    # 2. Bloquear atributos dunder (__class__, __subclasses__)
+                    elif isinstance(node, ast.Attribute):
+                        if node.attr.startswith("__"):
+                            errors.append(f"STEP[{idx}] FORBIDDEN_DUNDER_ATTR: '{node.attr}'")
+            return errors
 
-    def check_plan(self, plan: AgentPlan) -> list[str]:
-        errors: list[str] = []
-        for idx, step in enumerate(plan.steps):
-            if step.tool_name != self._tool:
-                continue
-            code = step.arguments.get("code", "")
-            errors.extend(self._inspect_ast(code, idx))
-        return errors
+    class SqlReadOnlyGuard:
+        # Cambio a allowlist (inicio estricto de sentencia)
+        ALLOWED_PREFIX = re.compile(r"^\s*(SELECT|WITH|EXPLAIN)\b", re.IGNORECASE)
+        
+        def __init__(self, sql_tool_name: str = "sql_query") -> None:
+            self._tool = sql_tool_name
+
+        def check_plan(self, plan: AgentPlan) -> list[str]:
+            errors: list[str] = []
+            for idx, step in enumerate(plan.steps):
+                if step.tool_name != self._tool:
+                    continue
+                query = step.arguments.get("query", "").strip()
+                # 1. Prohibir encadenamiento (;)
+                if ";" in query and not query.endswith(";"):
+                    errors.append(f"STEP[{idx}] MULTIPLE_STATEMENTS_DETECTED")
+                # 2. Exigir SELECT/WITH
+                elif not self.ALLOWED_PREFIX.match(query):
+                    errors.append(f"STEP[{idx}] MUTATING_SQL_OP_DETECTED")
+            return errors
 
     def _inspect_ast(self, code: str, step_idx: int) -> list[str]:
         try:

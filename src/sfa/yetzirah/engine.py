@@ -1,3 +1,5 @@
+import collections
+import threading
 from __future__ import annotations
 from contextvars import ContextVar
 from multiprocessing.shared_memory import SharedMemory
@@ -41,7 +43,7 @@ class ZeroGCBuffer:
             raise ValueError("level debe ser no negativo.")
         if stride <= 0:
             raise ValueError("stride debe ser mayor que cero.")
-        offset = ((1 << level) * NODES_PER_TREE + int(node)) * stride
+        offset = (level * self.NODES_PER_TREE + int(node)) * stride
         if offset + stride > self._shm.size:
             raise ValueError("La vista solicitada excede el tamaño del buffer.")
         subview = self.view[offset : offset + stride]
@@ -71,7 +73,8 @@ class SephiroticEngine(Generic[S, I]):
         max_reconciliation_steps: int = 3,
     ) -> None:
         self._tiferet_state: S = initial_state
-        self._hod_history: list[S] = []
+        self._hod_history: collections.deque[S] = collections.deque(maxlen=1000)
+        self._lock = threading.RLock()
         self._jesed = jesed_mutate
         self._guevura = guevura_validate
         self._shin = shin_reconciler
@@ -79,25 +82,26 @@ class SephiroticEngine(Generic[S, I]):
 
     @property
     def state(self) -> S:
-        return self._tiferet_state
+        with self._lock:
+            return self._tiferet_state
 
     def dispatch(self, intent: I, daat_context: dict[str, object] | None = None) -> bool:
-        context = dict(daat_context) if daat_context is not None else {}
-        token = DAAT_ABYSS_BUS.set(context)
+        token = DAAT_ABYSS_BUS.set(daat_context if daat_context is not None else {})
         try:
-            candidate = self._jesed(self._tiferet_state, intent)
-            for attempt in range(1, self._max_steps + 1):
-                verdict = self._guevura(candidate, self._tiferet_state)
-                if verdict.valid:
-                    self._hod_history.append(self._tiferet_state)
-                    self._tiferet_state = candidate
-                    return True
-                if self._shin is not None:
-                    candidate = self._shin.assimilate_entropy(
-                        candidate, list(verdict.errors), attempt
-                    )
-                else:
-                    break
+            with self._lock:  # Proteger transicion atomica
+                candidate = self._jesed(self._tiferet_state, intent)
+                for attempt in range(1, self._max_steps + 1):
+                    verdict = self._guevura(candidate, self._tiferet_state)
+                    if verdict.valid:
+                        self._hod_history.append(self._tiferet_state)
+                        self._tiferet_state = candidate
+                        return True
+                    if self._shin is not None:
+                        candidate = self._shin.assimilate_entropy(
+                            candidate, list(verdict.errors), attempt
+                        )
+                    else:
+                        break
             return False
         finally:
             DAAT_ABYSS_BUS.reset(token)
