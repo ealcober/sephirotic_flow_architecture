@@ -18,7 +18,8 @@ Implemented exclusively on top of the **Python standard library**, SFA provides 
 
 1. **Atomic Two-Phase Commits (Zero *Read Uncommitted*) & Non-Blocking I/O:** `SephiroticEngine` separates optimistic proposal generation (*Jésed*) and invariant validation (*Guevurá*) from state locking (`_lock`) and external I/O (`_io_lock`). External side effects (`before_commit` and `external_materialize`) complete *before* `_tiferet_state` is published, preventing concurrent readers from ever observing unmaterialized states, while providing native `asyncio` support (`dispatch_async()`, `execute_goal_async()`).
 2. **Canonical 22-Channel ROTA Topology & Runtime Algebraic Verification:** `CANONICAL_ROTA_PAIRS` defines the 11 bidirectional channel pairs (`forward` / `backward`) across nodes `0..9`, verified for contiguity and graph connectivity via BFS in `validate_topology_axioms()`. At runtime (`verify_rota=True`), `SephiroticEngine` enforces the left-inverse invariant `backward(forward(state)) == state` on every history snapshot, while `verify_rota_laws()` verifies left-inverse and idempotency properties across sample sets.
-3. **Tamper-Evident $O(1)$ Write-Ahead Log (`WriteAheadLogSink`):** Persists frames formatted as `LSN|CRC32|CHAIN_HASH|JSON_PAYLOAD\n` with `SHA-256` / `HMAC-SHA256` hash chaining, `os.fsync()`, parent directory `fsync`, cross-platform file locking (`fcntl.flock` / `msvcrt.locking`), $O(1)$ EOF tail-seek for multi-writer LSN discovery, $O(1)$-RAM streaming startup recovery, Group Commit mode (`sync_mode="deferred"` + `flush_sync()`), and bounded chunked compaction (`compact(..., chunk_size=256)`).
+3. **Tamper-Evident $O(1)$ Write-Ahead Log (`WriteAheadLogSink`):** Persists frames formatted as `LSN|CRC32|CHAIN_HASH|JSON_PAYLOAD
+` with `SHA-256` / `HMAC-SHA256` hash chaining, `os.fsync()`, parent directory `fsync`, cross-platform file locking (`fcntl.flock` / `msvcrt.locking`), $O(1)$ EOF tail-seek for multi-writer LSN discovery, $O(1)$-RAM streaming startup recovery, Group Commit mode (`sync_mode="deferred"` + `flush_sync()`), and bounded chunked compaction (`compact(..., chunk_size=256)`).
 4. **Contiguous IPC-Synchronized Memory (`ZeroGCBuffer`):** Operates over pre-allocated `multiprocessing.shared_memory.SharedMemory` segments sliced into cached, typed `memoryview` buffers (`offset = (level * nodes_per_level + node) * stride`) with inter-process `ipc_lock()`, eliminating dynamic heap object churn inside hot loops (**5.47x–7.10x** measured speedup with **0 bytes** net heap growth).
 5. **Allowlist Guardrails & `RLIMIT` Subprocess Sandbox (`sfa_ai`):** Isolates generative models (OpenAI Responses API with native `json_schema` Structured Outputs or local Ollama/vLLM endpoints) inside *Jésed*, validates every tool call in *Guevurá* via strict allowlists (AST stdlib allowlists, interprocedural sequence/dataflow cycle detection, HOF recursion tracking, SQL `SELECT`/`WITH` + function allowlist + recursive subquery table allowlist), and executes approved Python code inside `SubprocessPythonSandbox` (`python -I -S`, `env={}`, `RLIMIT_CPU`, `RLIMIT_AS`/`DATA`/`RSS`, `RLIMIT_FSIZE=0`).
 
@@ -85,6 +86,9 @@ The system defines **10 canonical node indices `0..9`** connected by **11 dual R
                                                                                                │  9. MALJÚT (I/O Sink & Sandbox)   │
                                                                                                │  WAL / RLIMIT Sandbox / Network   │
                                                                                                └───────────────────────────────────┘
+```
+
+---
 
 ## Quick Start: Agentic Swarm with Allowlist Guardrails & `RLIMIT` Sandbox
 
@@ -117,7 +121,23 @@ approved = swarm.execute_goal("Summarize active orders without modifying data")
 
 # 4. Isolated subprocess execution with OS resource limits (RLIMIT_CPU / RLIMIT_AS / FSIZE=0)
 sandbox = SubprocessPythonSandbox(timeout_seconds=2.0, max_memory_mb=128)
-result = sandbox.execute_code("import math\nprint(math.gcd(48, 18))")
+result = sandbox.execute_code("import math
+print(math.gcd(48, 18))")
+```
+
+For local or air-gapped environments, replace `build_gpt61_sol_planner()` with `build_local_ollama_planner(model="qwen2.5-coder:14b")`.
+
+---
+
+## Security & Institutional Threat Model
+
+SFA enforces **defense-in-depth** across every execution boundary and defines explicit extension seams for enterprise infrastructure:
+
+| Architectural Boundary | Standard Core Contract (Zero-Dependency Stdlib) | Enterprise Production Adapter |
+| :--- | :--- | :--- |
+| **Execution Sandbox (`Maljút` / Python)** | `SubprocessPythonSandbox` (`python -I -S`, `env={}`, purged `sys.modules`, `RLIMIT_CPU/AS/DATA/FSIZE=0`) | Firecracker microVMs, gVisor (`runsc`), or Wasmtime |
+| **Database Boundary (`Maljút` / SQL)** | `SqlReadOnlyGuard` (`SELECT`/`WITH` allowlist, function allowlist, subquery/backtick/bracket table allowlist, join cap) | Dedicated `READ ONLY` DB role + `statement_timeout` + AST SQL parser (`sqlglot`) |
+| **Tamper-Evident Persistence (`WriteAheadLogSink`)** | $O(1)$ tail-seek `LSN|CRC32|SHA256_CHAIN|JSON` + `HMAC-SHA256` + Group Commit + chunked compaction | PostgreSQL / SQLite WAL mode / EventStoreDB for multi-node consensus |
 | **Concurrency & Async (`Yetzirah`)** | Atomic 2PC (`external_materialize` before state commit, zero *Read Uncommitted*), `dispatch_async()`, surgical `rollback_plan(plan_id)` | Temporal / Ray actor runtime for distributed horizontal sharding |
 | **Shared Memory IPC (`ZeroGCBuffer`)** | Contiguous `[levels][nodes_per_level]` `SharedMemory` with `create=True/False`, bounded slice cache, and `ipc_lock()` (`flock` / `msvcrt`) | POSIX shared memory with lock-free C/Rust atomics for ultra-low-latency HFT |
 
@@ -139,6 +159,9 @@ Running `python benchmarks/bench_zero_gc.py` across a **3-level topology (30 Sep
 
 ```text
 sephirotic_flow_architecture/
+├── .github/
+│   └── workflows/
+│       └── ci.yml                        # Automated CI: mypy --strict, pytest & examples
 ├── benchmarks/
 │   └── bench_zero_gc.py                  # Latency and memory benchmark: Zero-GC vs. Heap
 ├── docs/
@@ -164,3 +187,43 @@ sephirotic_flow_architecture/
 ├── LICENSE                               # MIT License
 ├── pyproject.toml                        # Package configuration and mypy --strict setup
 └── README.md
+```
+
+---
+
+## Executable Examples and Local Verification
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+
+# 1. Strict static type checking (37 files) and full test suite (50 tests)
+mypy src tests examples benchmarks && pytest -v
+
+# 2. Deterministic execution of all 6 reference examples
+python examples/ex01_sudoku_kabbalistico/main.py
+python examples/ex02_ai_swarm_demo/main.py
+python examples/ex03_zero_gc_game_loop/main.py
+python examples/ex04_wal_resilient_ledger/main.py
+python examples/ex05_gpt61_sol_reconciliation/main.py
+python examples/ex06_hybrid_ledger_ai_pipeline/main.py
+
+# 3. Zero-GC memory and throughput benchmark
+python benchmarks/bench_zero_gc.py
+```
+
+---
+
+## Academic Citation
+
+```bibtex
+@techreport{SFA2026,
+  author      = {Alcober, E.},
+  title       = {Sephirotic Flow Architecture (SFA): Zero-Dependency Deterministic State & Symbolic AI Guardrail Pattern},
+  institution = {Independent Systems Architecture Research},
+  year        = {2026},
+  version     = {1.1.0},
+  url         = {https://github.com/ealcober/sephirotic_flow_architecture}
+}
+```

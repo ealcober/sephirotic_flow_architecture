@@ -1,0 +1,33 @@
+name: SFA Institutional CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dev tools
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+      - name: Strict static type check (mypy --strict)
+        run: mypy src tests examples benchmarks
+      - name: Run full regression & red-team suite
+        run: pytest -v
+      - name: Execute all reference examples
+        run: |
+          python examples/ex01_sudoku_kabbalistico/main.py
+          python examples/ex02_ai_swarm_demo/main.py
+          python examples/ex03_zero_gc_game_loop/main.py
+          python examples/ex04_wal_resilient_ledger/main.py
+          python examples/ex05_gpt61_sol_reconciliation/main.py
+          python examples/ex06_hybrid_ledger_ai_pipeline/main.py
