@@ -49,17 +49,20 @@ class LedgerRota:
         return SephirotNode.YESOD
 
     def forward(self, data: LedgerState) -> str:
-        return ",".join(
-            f"{entry.transaction_id}:{entry.account}:{entry.amount}"
-            for entry in data.entries
+        return json.dumps(
+            [[e.transaction_id, e.account, e.amount] for e in data.entries],
+            separators=(",", ":"),
         )
 
     def backward(self, data: str) -> LedgerState:
-        entries: list[LedgerEntry] = []
-        for encoded in data.split(",") if data else ():
-            transaction_id, account, amount = encoded.split(":")
-            entries.append(LedgerEntry(account, int(amount), transaction_id))
-        return LedgerState(tuple(entries))
+        if not data:
+            return LedgerState()
+        raw_items = json.loads(data)
+        entries = tuple(
+            LedgerEntry(str(account), int(amount), str(tx_id))
+            for tx_id, account, amount in raw_items
+        )
+        return LedgerState(entries)
 
 
 def ledger_mutate(state: LedgerState, intent: LedgerIntent) -> LedgerState:

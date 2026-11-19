@@ -28,24 +28,53 @@ class ToolAllowlistGuard:
 
 
 class AstCodeSafetyGuard:
-    """Analizador AST basado en lista blanca estricta para ejecucion de Python."""
+    """Analizador AST basado en lista blanca estricta de modulos, builtins y atributos."""
 
     ALLOWED_MODULES = frozenset(
-        {"math", "datetime", "json", "re", "statistics", "decimal", "itertools"}
+        {"math", "datetime", "json", "statistics", "decimal", "itertools"}
     )
-    FORBIDDEN_CALLS = frozenset(
+    ALLOWED_BUILTINS = frozenset(
         {
-            "eval",
-            "exec",
-            "__import__",
-            "open",
-            "compile",
-            "getattr",
-            "setattr",
-            "delattr",
-            "globals",
-            "locals",
-            "vars",
+            "abs",
+            "all",
+            "any",
+            "bool",
+            "dict",
+            "enumerate",
+            "filter",
+            "float",
+            "int",
+            "len",
+            "list",
+            "map",
+            "max",
+            "min",
+            "print",
+            "range",
+            "round",
+            "set",
+            "sorted",
+            "str",
+            "sum",
+            "tuple",
+            "zip",
+        }
+    )
+    FORBIDDEN_ATTRS = frozenset(
+        {
+            "gi_frame",
+            "gi_code",
+            "cr_frame",
+            "cr_code",
+            "ag_frame",
+            "ag_code",
+            "f_back",
+            "f_globals",
+            "f_locals",
+            "f_builtins",
+            "f_code",
+            "func_globals",
+            "func_code",
         }
     )
 
@@ -53,10 +82,14 @@ class AstCodeSafetyGuard:
         self,
         code_tool_name: str = "python_exec",
         allowed_modules: frozenset[str] | None = None,
+        allowed_builtins: frozenset[str] | None = None,
     ) -> None:
         self._tool = code_tool_name
         self._allowed_modules = (
             allowed_modules if allowed_modules is not None else self.ALLOWED_MODULES
+        )
+        self._allowed_builtins = (
+            allowed_builtins if allowed_builtins is not None else self.ALLOWED_BUILTINS
         )
 
     def check_plan(self, plan: AgentPlan) -> list[str]:
@@ -74,7 +107,13 @@ class AstCodeSafetyGuard:
         except SyntaxError as exc:
             return [f"STEP[{step_idx}] AST_SYNTAX_ERROR: {exc.msg}"]
 
+        defined_funcs: set[str] = {
+            node.name
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
         violations: list[str] = []
+
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
@@ -93,27 +132,32 @@ class AstCodeSafetyGuard:
                             f"STEP[{step_idx}] FORBIDDEN_IMPORT: '{root_mod}'"
                         )
             elif isinstance(node, ast.Attribute):
-                if node.attr.startswith("__"):
+                if node.attr.startswith("__") or node.attr in self.FORBIDDEN_ATTRS:
                     violations.append(
                         f"STEP[{step_idx}] FORBIDDEN_DUNDER_ATTR: '{node.attr}'"
                     )
             elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-                if node.func.id in self.FORBIDDEN_CALLS:
+                func_name = node.func.id
+                if (
+                    func_name not in self._allowed_builtins
+                    and func_name not in defined_funcs
+                ):
                     violations.append(
-                        f"STEP[{step_idx}] FORBIDDEN_CALL: '{node.func.id}'"
+                        f"STEP[{step_idx}] FORBIDDEN_CALL: '{func_name}'"
                     )
         return violations
 
 
 class SqlReadOnlyGuard:
-    """Exige consultas SQL de solo lectura (SELECT/WITH/EXPLAIN) sin encadenamiento."""
+    """Exige consultas SQL de solo lectura (SELECT/WITH/EXPLAIN) sin mutaciones ni funciones de disco."""
 
     ALLOWED_PREFIX = re.compile(r"^\s*(SELECT|WITH|EXPLAIN)\b", re.IGNORECASE)
     FORBIDDEN_KEYWORDS = re.compile(
-        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|ATTACH|DETACH|PRAGMA|COPY)\b",
+        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|ATTACH|DETACH|PRAGMA|COPY|INTO\s+OUTFILE|INTO\s+DUMPFILE|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_DIR|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|LOAD_EXTENSION|DBLINK|DBLINK_EXEC|LO_IMPORT|LO_EXPORT|LOAD_FILE)\b",
         re.IGNORECASE,
     )
     COMMENT_PATTERN = re.compile(r"--.*?$|/\*.*?\*/", re.MULTILINE | re.DOTALL)
+    STRING_LITERAL_PATTERN = re.compile(r"'(?:''|[^'])*'")
 
     def __init__(self, sql_tool_name: str = "sql_query") -> None:
         self._tool = sql_tool_name
@@ -124,12 +168,13 @@ class SqlReadOnlyGuard:
             if step.tool_name != self._tool:
                 continue
             raw_query = step.arguments.get("query", "")
-            cleaned = self.COMMENT_PATTERN.sub(" ", raw_query).strip()
-            if not cleaned:
+            no_comments = self.COMMENT_PATTERN.sub(" ", raw_query).strip()
+            if not no_comments:
                 errors.append(f"STEP[{idx}] EMPTY_SQL_QUERY")
                 continue
 
-            without_trailing = cleaned[:-1].strip() if cleaned.endswith(";") else cleaned
+            scrubbed = self.STRING_LITERAL_PATTERN.sub("''", no_comments).strip()
+            without_trailing = scrubbed[:-1].strip() if scrubbed.endswith(";") else scrubbed
             if ";" in without_trailing:
                 errors.append(f"STEP[{idx}] FORBIDDEN_MULTI_STATEMENT_SQL")
                 continue

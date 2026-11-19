@@ -91,6 +91,18 @@ class OpenAICompatiblePlanner:
         if state.approved_plans:
             lines.append(f"PLANES_PREVIOS_APROBADOS: {len(state.approved_plans)}")
         if feedback:
+            if state.pending_plan is not None:
+                prev_steps = [
+                    {
+                        "tool_name": s.tool_name,
+                        "arguments": s.arguments,
+                        "reasoning": s.reasoning,
+                    }
+                    for s in state.pending_plan.steps
+                ]
+                lines.append(
+                    f"PLAN_RECHAZADO_ANTERIOR: {json.dumps({'steps': prev_steps}, ensure_ascii=False)}"
+                )
             lines.append("RECHAZO_DE_GUEVURA (Corrige estas violaciones estrictamente):")
             for item in feedback:
                 lines.append(f"- {item}")

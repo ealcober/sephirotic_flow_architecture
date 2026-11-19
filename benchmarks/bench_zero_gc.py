@@ -34,7 +34,7 @@ class BenchmarkReport:
 
 
 def _measure_zgc(levels: int, iterations: int) -> tuple[float, float, float, int]:
-    total_slots = ((1 << levels) * NODES_PER_TREE) + NODES_PER_TREE
+    total_slots = levels * NODES_PER_TREE
     buf = ZeroGCBuffer(byte_size=total_slots * STRIDE_BYTES)
     slices: list[memoryview[float]] = []
 

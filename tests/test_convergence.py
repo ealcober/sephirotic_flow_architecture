@@ -60,3 +60,31 @@ def test_engine_history_is_bounded_and_thread_safe() -> None:
 
     assert engine.state == 40
     assert len(engine._hod_history) == 5
+
+
+def test_shin_not_called_on_final_failed_attempt_and_buffer_stride_guard() -> None:
+    import pytest
+
+    shin_calls = 0
+
+    class CountingShin:
+        def assimilate_entropy(self, candidate: int, errors: list[str], attempt: int) -> int:
+            nonlocal shin_calls
+            shin_calls += 1
+            return candidate
+
+    engine = SephiroticEngine[int, int](
+        initial_state=0,
+        jesed_mutate=lambda s, i: i,
+        guevura_validate=lambda c, s: ValidationResult(False, ("ALWAYS_INVALID",)),
+        shin_reconciler=CountingShin(),
+        max_reconciliation_steps=3,
+    )
+    assert engine.dispatch(99) is False
+    assert shin_calls == 2
+
+    with ZeroGCBuffer(byte_size=160, stride=8) as buf:
+        s0 = buf.slice_fractal(level=0, node=SephirotNode.KETER)
+        s0[0] = 42
+        with pytest.raises(ValueError, match="Stride inconsistente"):
+            buf.slice_fractal(level=1, node=SephirotNode.KETER, stride=16)

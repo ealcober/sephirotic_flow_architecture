@@ -10,7 +10,7 @@
 
 Implemented exclusively on top of the **Python standard library**, SFA provides an auditable control loop for **high-frequency deterministic state updates** (via contiguous `SharedMemory` views) and **bounded self-healing orchestration for Agentic AI** (`sfa_ai`).
 
-> **Full Technical Specification (Whitepaper):** Consult the formal specification document at [`docs/paper/Arquitectura_Sefirotica_Actualizada_v1.1.0.docx`](docs/paper/Arquitectura_Sefirotica_Actualizada_v1.1.0.docx) (and its Markdown source at [`docs/paper/Arquitectura_Sefirotica_v1.1.0.md`](docs/paper/Arquitectura_Sefirotica_v1.1.0.md)).
+> **Full Technical Specification (Whitepaper):** Consult the formal specification document at [`docs/paper/SFA_English_Whitepaper_v1.1.0.docx`](docs/paper/SFA_English_Whitepaper_v1.1.0.docx).
 
 ---
 

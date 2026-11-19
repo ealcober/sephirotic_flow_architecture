@@ -49,6 +49,15 @@ class AgentShinReconciler:
         )
 
 
+def _record_approved_plan(state: AgentState) -> AgentState:
+    if state.pending_plan is None:
+        return state
+    return replace(
+        state,
+        approved_plans=state.approved_plans + (state.pending_plan,),
+    )
+
+
 class SwarmOrchestrator:
     """Orquestador Sefirotico para Enjambres Multi-Agente con Tool Calling seguro."""
     def __init__(
@@ -66,6 +75,7 @@ class SwarmOrchestrator:
             guevura_validate=guard.validate,
             shin_reconciler=AgentShinReconciler(planner),
             max_reconciliation_steps=max_reflection_steps,
+            on_commit=_record_approved_plan,
         )
 
     @property
@@ -82,18 +92,12 @@ class SwarmOrchestrator:
 
     def execute_goal(self, goal: str, daat_context: dict[str, object] | None = None) -> bool:
         accepted = self._engine.dispatch(goal, daat_context=daat_context)
-        if not accepted or self._engine.state.pending_plan is None:
+        current_state = self._engine.state
+        if not accepted or current_state.pending_plan is None:
             return False
 
-        approved_plan = self._engine.state.pending_plan
-        self._engine._tiferet_state = replace(
-            self._engine.state,
-            pending_plan=approved_plan,
-            approved_plans=self._engine.state.approved_plans + (approved_plan,),
-        )
-
         if self._maljut is not None:
-            self._maljut.materialize(approved_plan)
+            self._maljut.materialize(current_state.pending_plan)
         return True
 
     def rollback(self) -> bool:

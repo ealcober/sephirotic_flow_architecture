@@ -18,7 +18,7 @@ When adding new features or auditing code, respect this directory mapping:
 
 ## 3. Daát & The Shin Reconciler (AI & Control Flow)
 * **Daát Bus:** Implemented via `contextvars`. Used to inject isolated dependencies (like thread-safe configurations or retry counters) without polluting the pure functions of Atziluth/Briah. It is initialized at the start of `engine.dispatch()` and destroyed at the end.
-* **The Shin Principle (YHSVH):** In AI orchestration (`src/sfa_ai/`), the stochastic LLM (Jésed) generates plans. Deterministic Guardrails (Guevurá) validate them. If Guevurá rejects a plan, the **Shin Reconciler** living in Daát catches the rejection, injects the errors back into the LLM context, and forces a bounded self-healing cycle (Banach fixed-point theorem).
+* **The Shin Principle (YHSVH):** In AI orchestration (`src/sfa_ai/`), the stochastic LLM (Jésed) generates plans. Deterministic Guardrails (Guevurá) validate them. If Guevurá rejects a plan, the **Shin Reconciler** living in Daát catches the rejection, injects the errors back into the LLM context, and forces a bounded self-healing cycle (bounded k-step termination with optimistic CAS commit).
 * **Rule:** An LLM agent can NEVER execute an action directly. It must pass through Guevurá, reconcile via Shin, consolidate in Tiféret, and only then be materialized by Maljút.
 
 ## 4. Zero-GC Memory Management

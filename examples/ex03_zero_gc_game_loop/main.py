@@ -13,7 +13,7 @@ class FractalGameLoop:
     """Simulacion fractal de 3 niveles x 10 Sefirot sobre memoria contigua Zero-GC."""
     def __init__(self, levels: int = LEVELS) -> None:
         self.levels = levels
-        total_slots = ((1 << levels) * 10) + 10
+        total_slots = levels * 10
         self.buffer = ZeroGCBuffer(byte_size=total_slots * STRIDE_BYTES)
         self._typed_slices: list[memoryview[float]] = []
         for level in range(levels):

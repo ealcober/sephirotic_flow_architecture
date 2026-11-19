@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import collections
 import threading
+import weakref
 from contextvars import ContextVar
 from multiprocessing.shared_memory import SharedMemory
 from typing import Callable, Generic, TypeVar
@@ -25,32 +26,71 @@ def get_daat_context() -> dict[str, object]:
     return ctx
 
 
+def _cleanup_shm(shm: SharedMemory) -> None:
+    try:
+        shm.close()
+    except Exception:
+        pass
+    try:
+        shm.unlink()
+    except Exception:
+        pass
+
+
 class ZeroGCBuffer:
-    """Superposicion de 10 nodos por nivel sobre memoria contigua sin asignaciones en heap."""
+    """Superposicion contigua de 10 nodos por nivel sobre SharedMemory sin heap en hot loop."""
 
     NODES_PER_TREE: int = NODES_PER_TREE
 
-    def __init__(self, byte_size: int, name: str | None = None) -> None:
+    def __init__(
+        self,
+        byte_size: int,
+        name: str | None = None,
+        stride: int | None = None,
+    ) -> None:
         if byte_size <= 0:
             raise ValueError("byte_size debe ser mayor que cero.")
+        if stride is not None and stride <= 0:
+            raise ValueError("stride debe ser mayor que cero.")
         self._shm = SharedMemory(create=True, size=byte_size, name=name)
         if self._shm.buf is None:
             raise RuntimeError("No se pudo asignar el buffer de memoria compartida.")
         self.view: memoryview = self._shm.buf
+        self._fixed_stride: int | None = stride
         self._slices: list[memoryview] = []
         self._closed = False
+        self._finalizer = weakref.finalize(self, _cleanup_shm, self._shm)
 
-    def slice_fractal(self, level: int, node: SephirotNode, stride: int) -> memoryview:
+    def __enter__(self) -> ZeroGCBuffer:
+        return self
+
+    def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
+        self.close()
+
+    def slice_fractal(
+        self,
+        level: int,
+        node: SephirotNode,
+        stride: int | None = None,
+    ) -> memoryview:
         if self._closed:
             raise RuntimeError("El buffer Zero-GC ya fue cerrado.")
         if level < 0:
             raise ValueError("level debe ser no negativo.")
-        if stride <= 0:
+        effective_stride = stride if stride is not None else self._fixed_stride
+        if effective_stride is None or effective_stride <= 0:
             raise ValueError("stride debe ser mayor que cero.")
-        offset = (level * self.NODES_PER_TREE + int(node)) * stride
-        if offset + stride > self._shm.size:
+        if self._fixed_stride is None:
+            self._fixed_stride = effective_stride
+        elif effective_stride != self._fixed_stride:
+            raise ValueError(
+                f"Stride inconsistente ({effective_stride} != {self._fixed_stride}): "
+                "previene solapamiento silencioso de memoria."
+            )
+        offset = (level * self.NODES_PER_TREE + int(node)) * effective_stride
+        if offset + effective_stride > self._shm.size:
             raise ValueError("La vista solicitada excede el tamano del buffer.")
-        subview = self.view[offset : offset + stride]
+        subview = self.view[offset : offset + effective_stride]
         self._slices.append(subview)
         return subview
 
@@ -61,13 +101,13 @@ class ZeroGCBuffer:
             s.release()
         self._slices.clear()
         self.view.release()
-        self._shm.close()
-        self._shm.unlink()
+        self._finalizer.detach()
+        _cleanup_shm(self._shm)
         self._closed = True
 
 
 class SephiroticEngine(Generic[S, I]):
-    """Motor Sefirotico Determinista con convergencia acotada y thread-safe en Tiferet."""
+    """Motor Sefirotico Determinista con I/O libre de lock y commit atomico en Tiferet."""
 
     def __init__(
         self,
@@ -77,6 +117,7 @@ class SephiroticEngine(Generic[S, I]):
         shin_reconciler: ShinReconciler[S] | None = None,
         max_reconciliation_steps: int = 3,
         max_history: int = 1000,
+        on_commit: Callable[[S], S] | None = None,
     ) -> None:
         if max_history <= 0:
             raise ValueError("max_history debe ser mayor que cero.")
@@ -87,6 +128,7 @@ class SephiroticEngine(Generic[S, I]):
         self._guevura = guevura_validate
         self._shin = shin_reconciler
         self._max_steps = max_reconciliation_steps
+        self._on_commit = on_commit
 
     @property
     def state(self) -> S:
@@ -97,20 +139,41 @@ class SephiroticEngine(Generic[S, I]):
         token = DAAT_ABYSS_BUS.set(daat_context if daat_context is not None else {})
         try:
             with self._lock:
-                candidate = self._jesed(self._tiferet_state, intent)
-                for attempt in range(1, self._max_steps + 1):
-                    verdict = self._guevura(candidate, self._tiferet_state)
-                    if verdict.valid:
-                        self._hod_history.append(self._tiferet_state)
-                        self._tiferet_state = candidate
-                        return True
-                    if self._shin is not None:
-                        candidate = self._shin.assimilate_entropy(
-                            candidate, list(verdict.errors), attempt
-                        )
-                    else:
-                        break
-            return False
+                base_state = self._tiferet_state
+
+            # Ejecucion fuera del lock para no bloquear lecturas ni otros hilos durante llamadas LLM/I/O
+            candidate = self._jesed(base_state, intent)
+            accepted_candidate: S | None = None
+
+            for attempt in range(1, self._max_steps + 1):
+                verdict = self._guevura(candidate, base_state)
+                if verdict.valid:
+                    accepted_candidate = candidate
+                    break
+                if self._shin is not None and attempt < self._max_steps:
+                    candidate = self._shin.assimilate_entropy(
+                        candidate, list(verdict.errors), attempt
+                    )
+                else:
+                    break
+
+            if accepted_candidate is None:
+                return False
+
+            # Commit atomico con revalidacion optimista frente al estado actual en Tiferet
+            with self._lock:
+                if self._tiferet_state != base_state:
+                    recheck = self._guevura(accepted_candidate, self._tiferet_state)
+                    if not recheck.valid:
+                        return False
+                committed = (
+                    self._on_commit(accepted_candidate)
+                    if self._on_commit is not None
+                    else accepted_candidate
+                )
+                self._hod_history.append(self._tiferet_state)
+                self._tiferet_state = committed
+                return True
         finally:
             DAAT_ABYSS_BUS.reset(token)
 

@@ -129,3 +129,29 @@ def test_hardened_guards_block_bypass_vectors_and_record_approved_plans() -> Non
     )
     assert swarm.execute_goal("Auditar usuarios activos") is True
     assert len(swarm.state.approved_plans) == 1
+
+
+def test_sql_literal_allow_and_frame_builtin_blocking() -> None:
+    guard = _build_guard()
+
+    legit_plan = AgentPlan(
+        goal="Query audit logs",
+        steps=(
+            ToolCall("sql_query", {"query": "SELECT id FROM audit_logs WHERE action = 'DELETE';"}),
+            ToolCall("python_exec", {"code": "import math\nval = sum([1, 2, int(math.sqrt(9))])"}),
+        ),
+    )
+    assert guard.validate(AgentState(pending_plan=legit_plan), AgentState()).valid is True
+
+    malicious_plan = AgentPlan(
+        goal="Exfiltrate",
+        steps=(
+            ToolCall("sql_query", {"query": "SELECT pg_read_file('/etc/passwd');"}),
+            ToolCall("python_exec", {"code": "g = (x for x in [1])\nf = g.gi_frame\nhelp()"}),
+        ),
+    )
+    verdict = guard.validate(AgentState(pending_plan=malicious_plan), AgentState())
+    assert verdict.valid is False
+    assert any("PG_READ_FILE" in err for err in verdict.errors)
+    assert any("FORBIDDEN_DUNDER_ATTR: 'gi_frame'" in err for err in verdict.errors)
+    assert any("FORBIDDEN_CALL: 'help'" in err for err in verdict.errors)
