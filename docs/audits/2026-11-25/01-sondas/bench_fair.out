@@ -1,0 +1,6 @@
+speedup runs: [5.74, 6.45, 5.94, 6.17, 5.84, 5.97, 5.29, 6.0, 5.88, 6.16]
+min=5.29 median=5.96 max=6.45
+shared_memory                 234,406 ticks/s
+array_heap_memoryview         246,766 ticks/s
+plain_list                    760,267 ticks/s
+3.14.5 (main, Jul  8 2026, 16:14:25) [GCC 13.3.0]

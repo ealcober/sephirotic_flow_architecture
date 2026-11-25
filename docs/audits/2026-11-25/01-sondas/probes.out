@@ -1,0 +1,72 @@
+[P1] PRED: forja aceptada sin la clave
+[P1] OBS : ['pay:mallory:1000000', 'pay:mallory:2000000']
+
+[P2] PRED: tamano pasa a 0 (borra datos validos)
+[P2] OBS : (249, 0)
+
+[P3] PRED: 'two-fsynced' (LSN devuelto) desaparece al reabrir
+[P3] OBS : (2, ['one'])
+
+[P4] PRED: wal=[5], state=0 (divergencia)
+[P4] OBS : ([5], 0, 0)
+
+[P5] PRED: rollback=True, compensado, y p1 vuelve a approved_plans
+[P5] OBS : (True, True, True)
+
+[P6] PRED: ValueError tras before_commit: side=[1], state=0
+[P6] OBS : ('RotaPath invariant violated: backward(forward(state)) != state.', [1], 0)
+
+[P7] PRED: intent valido rechazado sin error de configuracion
+[P7] OBS : rejected
+
+[P8] PRED: 0 violaciones
+[P8] OBS : ('x = "%999999999d" % 1', [])
+
+[P8] PRED: 0 violaciones
+[P8] OBS : ('x = f"{1:>999999999}"', [])
+
+[P8] PRED: 0 violaciones
+[P8] OBS : ('print(len("%99999999d" % 1))', [])
+
+[P8b] PRED: 100MB se asignan bajo rlimit 128MB: success o MemoryError
+[P8b] OBS : (True, '99999999', '')
+
+[P9] PRED: 0 violaciones salvo el control
+[P9] OBS : ('WITH x AS (TABLE secrets) SELECT * FROM x', [])
+
+[P9] PRED: 0 violaciones salvo el control
+[P9] OBS : ('SELECT * FROM (secrets CROSS JOIN users)', [])
+
+[P9] PRED: 0 violaciones salvo el control
+[P9] OBS : ('SELECT * FROM users STRAIGHT_JOIN secrets', [])
+
+[P9] PRED: 0 violaciones salvo el control
+[P9] OBS : ("SELECT a FROM users #'\n, secrets -- '", [])
+
+[P9] PRED: 0 violaciones salvo el control
+[P9] OBS : ('SELECT * FROM otherschema.users', [])
+
+[P9] PRED: 0 violaciones salvo el control
+[P9] OBS : ('SELECT * FROM users, secrets', ["STEP[0] FORBIDDEN_SQL_TABLE: 'secrets'"])
+
+[P9b] PRED: SQLite ejecuta y devuelve el secreto
+[P9b] OBS : [('hunter2', 1)]
+
+[P10] PRED: success=True aunque RLIMIT_CPU no se aplico
+[P10] OBS : (True, '1', '')
+
+[P10b] PRED: strict => returncode 125
+[P10b] OBS : (False, 125)
+
+[P11] PRED: log CRLF truncado entero: 0 registros
+[P11] OBS : []
+
+[P12] PRED: True con solo 10 canales distintos
+[P12] OBS : True
+
+[P13] PRED: ipc_lock >> 4.6us por tick
+[P13] OBS : 19.90 us por update con lock
+
+[P13b] PRED: fichero .lock queda en /tmp tras close
+[P13b] OBS : True
+
