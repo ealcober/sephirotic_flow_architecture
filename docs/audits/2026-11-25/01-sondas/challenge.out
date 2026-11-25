@@ -1,0 +1,36 @@
+[C1] PRED: al reabrir se pierde a2 (cadena rota)
+[C1] OBS : ['a1', 'b1']
+
+[C2] PRED: 0 violaciones en los tres (el tercero es legitimo)
+[C2] OBS : ('SELECT 1 --1 FROM secrets', [])
+
+[C2] PRED: 0 violaciones en los tres (el tercero es legitimo)
+[C2] OBS : ('SELECT * FROM (secrets)', [])
+
+[C2] PRED: 0 violaciones en los tres (el tercero es legitimo)
+[C2] OBS : ('SELECT a, (b + 1) AS c FROM users', [])
+
+[C2b] PRED: SQLite acepta FROM (secrets)
+[C2b] OBS : [('hunter2',)]
+
+[C3] PRED: 0 violaciones
+[C3] OBS : []
+
+[C3b] PRED: longitud 9999 si glibc respeta el ancho; 4 si no
+[C3b] OBS : 0
+
+[C4] PRED: success=True stdout=13 con strict=True
+[C4] OBS : (True, '13', 0)
+
+[C5] PRED: < 2 us por par lock/unlock con fd cacheado
+[C5] OBS : 1.73 us
+
+[C6a] PRED: rollback espera (bloqueado por _io_lock) mientras la I/O sigue abierta
+[C6a] OBS : True
+
+[C6b] PRED: rollback=True y p1 fuera de approved_plans; g2 sigue dentro
+[C6b] OBS : ([True], False, ['g2'])
+
+python 3.14.5
+[C7 3.14.5] PRED: segmento vivo y buf[0]=42 | OBS: alive=True val=42 rc=0 warn=False
+[C7 3.12.3] PRED: segmento vivo y buf[0]=42 | OBS: alive=True val=42 rc=0 warn=False

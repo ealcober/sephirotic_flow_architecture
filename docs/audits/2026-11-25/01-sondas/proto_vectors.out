@@ -1,0 +1,26 @@
+BLOCK True 'WITH x AS (TABLE secrets) SELECT * FROM x'
+BLOCK True 'SELECT * FROM (secrets CROSS JOIN users)'
+BLOCK True 'SELECT * FROM users STRAIGHT_JOIN secrets'
+BLOCK True "SELECT a FROM users #'\n, secrets -- '"
+BLOCK True 'SELECT * FROM otherschema.users'
+BLOCK True 'SELECT 1 --1 FROM secrets'
+BLOCK True 'SELECT * FROM (secrets)'
+BLOCK True 'SELECT * FROM users u JOIN orders o ON u.id = o.uid, secrets'
+BLOCK True 'SELECT * FROM users WHERE id IN (SELECT uid FROM secrets)'
+BLOCK True 'SELECT * FROM users, secrets'
+PASS  True 'SELECT a, (b + 1) AS c FROM users' []
+PASS  True 'SELECT extract(year FROM created_at) FROM orders' []
+PASS  True "SELECT trim(both ' ' FROM name) FROM users" []
+PASS  True 'SELECT u.id, count(*) FROM users u LEFT JOIN orders o ON o.uid = u.id GROUP BY u.id ORDER BY 2' []
+PASS  True 'WITH recent AS (SELECT * FROM orders) SELECT * FROM recent r JOIN users u ON u.id = r.uid' []
+PASS  True 'SELECT * FROM users -- trailing comment\n' []
+PASS  True "SELECT id FROM users WHERE name = 'a#b--c'" []
+BLOCK True 'x = "%999999999d" % 1'
+BLOCK True 'x = f"{1:>999999999}"'
+BLOCK True 'w = 9\nx = f"{1:>{w}}"'
+BLOCK True 'f = "%d"\nx = f % 3'
+PASS  True 'print("%.2f" % 3.14159)' []
+PASS  True 'x = 7\nprint(f"{x:>10}")' []
+PASS  True 'print(10 % 3)' []
+PASS  True 'n = 5\nprint(n % 2)' []
+50 passed in 0.32s

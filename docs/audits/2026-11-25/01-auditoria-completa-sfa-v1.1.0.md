@@ -2,6 +2,7 @@
 
 - **Fecha:** 2026-11-25
 - **Commit auditado:** `069c682` (rama `main`, árbol limpio)
+- **Ampliación:** `/challenge-ampliar`, 2026-11-25. Cada punto lleva challenge, verificación, implementación, tests con criterio de aceptación y documentación. Resultado: 19 puntos `AMPLIADO` y 2 `BLOQUEO` (§4-bis). Rama de implementación: `plan/01-auditoria-completa-sfa-v1.1.0`.
 - **Alcance:** `src/sfa`, `src/sfa_ai`, `examples/`, `benchmarks/`, `tests/`, `README.md`, `claude.md`, `CITATION.cff`, `pyproject.toml` y el texto del whitepaper `docs/paper/SFA_English_Whitepaper_v1.1.0.docx`.
 - **Pregunta:** ¿es SFA un patrón **matemáticamente irrefutable**, **consistente**, **multipropósito** y que **cumple lo que promete**? Donde no lo cumple: ¿se arregla el código o se corrige la documentación?
 - **Reproducibilidad:** todas las sondas y sus salidas están en [`01-sondas/`](01-sondas/). Para ejecutarlas: `PYTHONPATH=src:. python docs/audits/2026-11-25/01-sondas/probes.py` y `.../bench_fair.py`.
@@ -15,7 +16,7 @@
 | Matemáticamente irrefutable | **No** | Tres propiedades anunciadas como garantías tienen contraejemplos ejecutables: integridad del WAL (P1), atomicidad del 2PC (P4, P6) y aislamiento de `rollback_plan` (P5). La topología de 22 canales no interviene en ninguna ejecución (punto 16). |
 | Consistente | **Parcial** | Código y tipos son coherentes (`mypy --strict` limpio, 50/50 tests). La documentación afirma cosas que el código no hace: purga de `sys.modules`, IPC entre procesos, autoría del speedup, CI y la cuenta de ficheros. |
 | Multipropósito | **Sí en el motor; no en la topología** | `SephiroticEngine[S, I]` es genérico y sirve en 6 dominios distintos (ejemplos 01–06). Los «10 nodos» son 9 *hooks* opcionales de un pipeline lineal; el grafo no restringe nada. |
-| Cumple lo que promete | **No en seguridad ni en persistencia** | WAL falsificable y destructivo ante una clave errónea; guard SQL eludible por 5 vías; benchmark que atribuye a `SharedMemory` un efecto que viene de mutar en sitio. |
+| Cumple lo que promete | **No en seguridad ni en persistencia** | WAL falsificable y destructivo ante una clave errónea; guard SQL eludible por 7 vías; benchmark que atribuye a `SharedMemory` un efecto que viene de mutar en sitio. |
 
 **Lo que sí está probado y aguanta:**
 
@@ -54,6 +55,23 @@ Cada sonda imprime su `PRED` junto a la `OBS` en `01-sondas/probes.out`. Se conf
 
 Formato de cada punto: **Evidencia** · **Daño** (hoy o camino abierto) · **Sesgo** (hacia dónde se equivoca) · **Falsación** (qué lo desmentiría) · **Remedio** (código o documentación) · **Estado**. El orden lo deciden la dirección y la magnitud del error.
 
+Cada punto lleva además su **Ampliación** (`/challenge-ampliar`, 2026-11-25) con cinco apartados: challenge, verificación, implementación, tests con criterio de aceptación y documentación. Todos los tests nuevos viven en un único fichero, `tests/test_audit_2026_11_25.py`, con un prefijo `test_pNN_` por punto. Los textos previstos para `README.md`, `claude.md` y el whitepaper van en inglés, que es el idioma de esos documentos.
+
+### Mediciones del challenge (tanda única, solo lectura)
+
+Fuentes: [`01-sondas/challenge.out`](01-sondas/challenge.out) y [`01-sondas/proto_vectors.out`](01-sondas/proto_vectors.out). Las predicciones están escritas en cada sonda antes de ejecutarla.
+
+| Id | Pregunta | Resultado |
+| :-- | :-- | :-- |
+| C1 | ¿`recover_batches` deja la cadena desfasada? | Sí: al reabrir se pierde `a2` → punto 21 |
+| C2 | ¿`SELECT 1 --1 FROM secrets` y `SELECT * FROM (secrets)` pasan el guard? | Sí, los dos; SQLite ejecuta el segundo y devuelve `hunter2` |
+| C3 | ¿`strftime("%9999Y")` reserva memoria? | No: devuelve `""` (longitud 0) → hipótesis caída (§6) |
+| C4 | ¿El sandbox con `strict_rlimits=True` funciona en Linux? | Sí: `(True, '13', 0)` |
+| C5 | ¿Cuánto cuesta un `flock` con el descriptor ya abierto? | 1,73 µs, frente a 19,90 µs abriendo el fichero en cada llamada |
+| C6 | ¿Tomar `_io_lock` en `abort_unmaterialized_commit` arregla P5? | Sí: el rollback espera y `p1` queda fuera; sin bloqueo mutuo |
+| C7 | ¿`track=False` (≥ 3.13) / `unregister("/" + name)` (3.12) protegen el segmento? | Sí en 3.14.5 y 3.12.3: segmento vivo, `buf[0]=42` |
+| Proto | Extractor de tablas por máquina de estados y reglas de formato AST, en memoria | 10/10 vectores bloqueados · 7/7 consultas legítimas aceptadas · 8/8 casos AST · suite 50/50 |
+
 ### Persistencia (WAL)
 
 #### 1. El WAL con HMAC acepta tramas falsificadas sin la clave
@@ -61,8 +79,28 @@ Formato de cada punto: **Evidencia** · **Daño** (hoy o camino abierto) · **Se
 - **Daño:** **hoy**. La propiedad «tamper-evident HMAC-SHA256» del README §3 y de la tabla de amenazas queda reducida a la de un CRC32, que no protege nada frente a un atacante.
 - **Sesgo:** optimista y de seguridad. Es el defecto más grave del informe.
 - **Falsación:** que una trama de 3 campos sea rechazada cuando `hmac_key is not None`.
-- **Remedio (código):** eliminar la rama de 3 campos, o aceptarla solo detrás de un `allow_legacy=True` explícito que nunca conviva con `hmac_key`. Añadir un test con la forja de P1.
-- **Estado:** PENDIENTE
+- **Remedio (código):** eliminar la rama de 3 campos. Añadir un test con la forja de P1.
+- **Ampliación:**
+  1. **Challenge.**
+     - La raíz es la rama `len(parts) == 3` de `_parse_frame` ([sinks.py:109-125](../../../src/sfa/assiah/sinks.py#L109-L125)): **calcula** el hash de cadena en lugar de **compararlo**.
+     - Ningún escritor actual produce 3 campos: `materialize_batch` ([sinks.py:225](../../../src/sfa/assiah/sinks.py#L225)) y `compact` ([sinks.py:270](../../../src/sfa/assiah/sinks.py#L270)) escriben 4. El único WAL local, `data/ledger.wal`, empieza por `1|9e9b8601|42fd…|`, es decir, 4 campos.
+     - Se descarta `allow_legacy`: sería configuración para un formato que nadie produce.
+     - Daño hoy; sesgo optimista. Lo falsaría que la forja de P1 se aceptara con la rama ya borrada.
+  2. **Verificación.**
+     - Con `hmac_key`, forjar una trama exige forjar HMAC-SHA256.
+     - Sin `hmac_key`, la cadena SHA-256 la puede recalcular cualquiera. Ese hueco se trata en el punto 4.
+     - Sin bloqueos.
+  3. **Implementación.**
+     - Se borrarán las líneas 109-125 de `sinks.py`.
+     - `_parse_frame` aceptará solo tramas de 4 campos.
+     - Una línea completa de 3 campos dejará de parsear y, por el punto 2, hará que se lance `WalIntegrityError` sin modificar el fichero.
+  4. **Tests.**
+     - Nuevo `test_p01_legacy_three_field_frames_are_rejected`: reproduce la forja de P1 y espera `pytest.raises(WalIntegrityError)` al abrir, con el tamaño del fichero intacto.
+     - Ningún test existente usa tramas completas de 3 campos. Las de [test_architecture.py:139](../../../tests/test_architecture.py#L139) y [:299](../../../tests/test_architecture.py#L299) no terminan en `\n`: son colas rotas y se siguen truncando.
+     - **Aceptación:** `pytest tests/test_audit_2026_11_25.py::test_p01_legacy_three_field_frames_are_rejected` pasa, y `grep -n "len(parts) == 3" src/sfa/assiah/sinks.py` no devuelve nada.
+  5. **Documentación.** README (garantía 3 y tabla de amenazas), `claude.md` (Layer 4) y whitepaper (párrafo 26): «Frames have exactly four fields, `LSN|CRC32|CHAIN|JSON`; any other shape fails verification.»
+  - **Cierre.** Raíz verificada en `sinks.py`, y confirmado que no existen productores ni datos en formato de 3 campos. Se cayó la opción `allow_legacy` del esqueleto. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 #### 2. Una trama inválida no deja evidencia: borra el log a partir de ella
 - **Evidencia:** [sinks.py:59-64](../../../src/sfa/assiah/sinks.py#L59-L64) aplica `os.truncate` hasta el último prefijo válido. Sonda P2: abrir un log de 249 bytes con otra clave lo deja en **0 bytes**.
@@ -74,8 +112,34 @@ Formato de cada punto: **Evidencia** · **Daño** (hoy o camino abierto) · **Se
 - **Falsación:** que, tras abrir con una clave errónea, el fichero conserve su tamaño.
 - **Remedio (código):**
   - Truncar **solo** una última línea sin `\n` (escritura rota de verdad).
-  - Ante un CRC o una cadena inválidos en una línea completa, no tocar el fichero: lanzar una excepción o mover el fichero a cuarentena (`.corrupt-<ts>`).
-- **Estado:** PENDIENTE
+  - Ante un CRC o una cadena inválidos en una línea completa, no tocar el fichero y lanzar `WalIntegrityError`.
+- **Ampliación:**
+  1. **Challenge.**
+     - La raíz está en [sinks.py:59-64](../../../src/sfa/assiah/sinks.py#L59-L64) y en dos bucles duplicados, `_count_valid_prefix` ([sinks.py:175-189](../../../src/sfa/assiah/sinks.py#L175-L189)) y `_scan_valid_prefix` ([sinks.py:191-205](../../../src/sfa/assiah/sinks.py#L191-L205)). Los dos paran en la primera línea inválida sin distinguir la causa.
+     - Hay que separar dos casos:
+       - (a) **Última línea sin `\n`:** es una escritura interrumpida. Truncarla es lo correcto.
+       - (b) **Línea completa inválida:** puede ser corrupción, manipulación o una clave equivocada. No se toca el fichero y se lanza una excepción.
+     - Se descarta la cuarentena del esqueleto: añade una política de nombres y de limpieza que el operador decide mejor con la excepción delante.
+     - El truncado actual hace `fsync` del directorio pero no del fichero ([sinks.py:63-64](../../../src/sfa/assiah/sinks.py#L63-L64)), así que el nuevo tamaño no es durable. Se añade el `fsync` del fichero.
+  2. **Verificación.**
+     - `\n` es el último byte de cada trama ([sinks.py:225](../../../src/sfa/assiah/sinks.py#L225)). Por eso un `write` interrumpido deja como mucho una última línea sin `\n`, y bloques de ceros tras el último `\n` también forman una última línea sin `\n`: los dos caen en el caso (a).
+     - Sin bloqueos.
+  3. **Implementación.**
+     - Nueva `class WalIntegrityError(RuntimeError)` en `sinks.py`, exportada en `src/sfa/__init__.py` (`__all__`).
+     - `_count_valid_prefix` y `_scan_valid_prefix` se sustituirán por un único `_scan_locked(self, collect: bool) -> tuple[int, int, str, list[list[str]]]`, que devuelve `(count, valid_offset, tail_hash, batches)`:
+       - Una línea sin `\n` termina el recorrido.
+       - Una línea completa que `_parse_frame` rechace lanzará `WalIntegrityError(f"Invalid WAL frame #{count + 1} at byte {valid_offset}; file left untouched.")`.
+     - `__init__`: si `valid_offset < size` (a estas alturas solo puede ser una cola rota), hará `os.truncate`, `fsync` del fichero (`open("r+b")` + `os.fsync`) y `_fsync_directory`.
+     - `recover_batches` llamará a `_scan_locked(collect=True)` y fijará `_lsn`, `_last_hash` y `_known_stat` (esto resuelve también el punto 21).
+     - El *fallback* de `_read_tail_state` ([sinks.py:172](../../../src/sfa/assiah/sinks.py#L172)) llamará a `_scan_locked(collect=False)`.
+  4. **Tests.**
+     - Siguen igual [test_architecture.py:133](../../../tests/test_architecture.py#L133) y [:293](../../../tests/test_architecture.py#L293), porque sus colas no tienen `\n`.
+     - Nuevo `test_p02_wrong_key_raises_and_preserves_file`: el escenario P2 espera la excepción y el tamaño intacto (249 → 249).
+     - Nuevo `test_p02_corrupt_complete_line_raises`: se altera un byte del payload de la trama 2 de 3, la línea sigue completa, y se esperan la excepción y el fichero intacto.
+     - **Aceptación:** `pytest tests/test_audit_2026_11_25.py -k p02` pasa, y `pytest` completo pasa.
+  5. **Documentación.** README (garantía 3), `claude.md` (Layer 4) y whitepaper (párrafo 28): «On open, the WAL streams every frame verifying CRC32 and the hash chain. An incomplete last line (interrupted write) is truncated and fsynced together with its directory. Any complete invalid line stops the open with `WalIntegrityError` and leaves the file untouched for analysis.»
+  - **Cierre.** Raíz verificada en tres bloques de `sinks.py`. Se cayó la cuarentena del esqueleto y apareció el `fsync` del fichero que faltaba. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 #### 3. Una escritura rota de otro proceso hace perder después una trama ya confirmada con `fsync`
 - **Evidencia:** [sinks.py:221-227](../../../src/sfa/assiah/sinks.py#L221-L227) añade la trama nueva al final aunque `_read_tail_state` haya encontrado basura en la cola ([sinks.py:169-173](../../../src/sfa/assiah/sinks.py#L169-L173)): recalcula el LSN pero no trunca. Sonda P3: `materialize_batch(["two-fsynced"])` devuelve LSN 2 y, al reabrir, solo queda `['one']`.
@@ -83,23 +147,79 @@ Formato de cada punto: **Evidencia** · **Daño** (hoy o camino abierto) · **Se
 - **Sesgo:** optimista. Se devuelve un LSN confirmado que luego se pierde.
 - **Falsación:** que P3 recupere `two-fsynced`.
 - **Remedio (código):** si la cola no termina en `\n`, truncar hasta el último `\n` dentro del lock exclusivo **antes** de escribir.
-- **Estado:** PENDIENTE
+- **Ampliación:**
+  1. **Challenge.**
+     - La raíz es el append de [sinks.py:226](../../../src/sfa/assiah/sinks.py#L226) después de un `_read_tail_state` que detecta la basura pero no la quita.
+     - Todo escritor de SFA escribe bajo el `flock` exclusivo ([sinks.py:215](../../../src/sfa/assiah/sinks.py#L215)). Por tanto, una cola sin `\n` vista con el lock tomado es siempre la escritura de un proceso muerto, y truncarla es seguro.
+     - Se conserva el O(1): el último `\n` se busca con la misma lectura hacia atrás por bloques de 4 KB que ya existe ([sinks.py:154-168](../../../src/sfa/assiah/sinks.py#L154-L168)).
+  2. **Verificación.**
+     - El truncado con el lock tomado no puede pisar una escritura viva de SFA.
+     - Un proceso que escriba sin el lock queda fuera del modelo. Se documenta como restricción.
+     - El hash de la última trama se adopta sin recorrer la cadena entera (`expected_prev_hash=None`); la verificación completa ocurre al abrir y en `recover_batches`. También se documenta.
+     - Sin bloqueos.
+  3. **Implementación.**
+     - `_read_tail_state` calculará el offset donde termina la última línea completa. Si `size > fin`, hará `os.truncate(self._path, fin)` y `fsync` del fichero antes de devolver el LSN y el hash.
+     - Si la última línea completa no parsea, llamará a `_scan_locked` (punto 2), que lanza `WalIntegrityError`.
+     - Si tras truncar el fichero queda vacío, devolverá `(0, GENESIS_HASH)`.
+  4. **Tests.**
+     - Nuevo `test_p03_foreign_torn_tail_is_truncated_before_append`: el escenario P3 debe recuperar `["one", "two-fsynced"]` al reabrir.
+     - Sigue pasando el multi-escritor de [test_final_audit.py:112-120](../../../tests/test_final_audit.py#L112-L120).
+     - **Aceptación:** `pytest tests/test_audit_2026_11_25.py::test_p03_foreign_torn_tail_is_truncated_before_append` pasa.
+  5. **Documentación.**
+     - README (garantía 3): «Under the exclusive lock, an incomplete tail left by an interrupted writer is truncated before the next frame is appended. Every writer of a log file uses `WriteAheadLogSink`; the `.lock` file is cooperative. Appends trust the last frame's digest in O(1); full chain verification runs on open and in `recover_batches()`.»
+     - Whitepaper, párrafo 27: el método se llama `_read_tail_state()` y se añade la misma frase.
+  - **Cierre.** Raíz verificada en [sinks.py:221-227](../../../src/sfa/assiah/sinks.py#L221-L227) y [:154-173](../../../src/sfa/assiah/sinks.py#L154-L173). El remedio del esqueleto se confirma y se le añade el `fsync` y la confianza O(1) documentada. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 #### 4. Una truncación de la cola es indetectable (sin ancla)
 - **Evidencia:** la cadena empieza en `GENESIS_HASH` ([sinks.py:22](../../../src/sfa/assiah/sinks.py#L22)) y nada guarda el último hash ni el último LSN fuera del propio fichero.
 - **Daño:** camino abierto. Quien pueda escribir el fichero puede borrar las últimas *k* tramas sin que nadie lo note.
 - **Sesgo:** optimista, por la palabra «tamper-evident».
 - **Falsación:** que exista un mecanismo de ancla externa (último hash publicado o guardado en otro sitio).
-- **Remedio (documentación):** decir en el README que la cadena detecta modificación e inserción, pero no truncación de la cola, salvo que se ancle el último hash fuera del fichero.
-- **Estado:** PENDIENTE
+- **Remedio (código y documentación):** exponer la cabeza del log para anclarla fuera, y documentar qué detecta cada modo.
+- **Ampliación:**
+  1. **Challenge.**
+     - Hay dos huecos con la misma raíz, que es la falta de un secreto o de un ancla fuera del fichero:
+       - (a) Sin `hmac_key`, la cadena es SHA-256 sin clave ([sinks.py:69-73](../../../src/sfa/assiah/sinks.py#L69-L73)). Quien pueda escribir el fichero recalcula la cadena entera: detecta corrupción accidental, no manipulación.
+       - (b) Con clave, truncar la cola sigue sin detectarse.
+     - Solo documentarlo no basta: para anclar la cabeza hoy habría que leer atributos privados. Lo mínimo que hace alcanzable la garantía es un método público `head()`.
+  2. **Verificación.**
+     - Con HMAC y la cabeza anclada fuera, tanto la manipulación como el truncado se detectan comparando `head()` tras abrir con el valor anclado.
+     - Sin bloqueos.
+  3. **Implementación.**
+     - Nuevo método `def head(self) -> tuple[int, str]`. Con `_exclusive_file_lock` tomado, si `_known_stat` cambió, refresca con `_read_tail_state` (mismo patrón que [sinks.py:221-222](../../../src/sfa/assiah/sinks.py#L221-L222)). Devuelve `(self._lsn, self._last_hash)`.
+  4. **Tests.**
+     - Nuevo `test_p04_head_detects_tail_truncation`: tres tramas con clave; se ancla `head()`; se quita a mano la última línea completa; al reabrir, `head()` es distinto del anclado.
+     - **Aceptación:** ese test pasa.
+  5. **Documentación.** README (garantía 3 y tabla de amenazas), `claude.md` (Layer 4) y whitepaper (párrafo 25): «Each frame is chained with SHA-256 (detects accidental corruption) or, with `hmac_key`, HMAC-SHA256 (detects tampering by anyone without the key). Tail truncation is detected by anchoring `head()` outside the file and comparing it after opening.»
+  - **Cierre.** Verificado en `sinks.py:69-73`. Se cayó el remedio «solo documentación» del esqueleto, que dejaba la garantía inalcanzable. Se añadió el caso sin clave. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 #### 5. En Windows, el modo texto convierte cada trama en inválida
 - **Evidencia:** [sinks.py:226](../../../src/sfa/assiah/sinks.py#L226) abre el fichero con `open("a", encoding="utf-8")`, sin `newline=""`. En Windows eso escribe `\r\n`, y el `\r` queda dentro del payload y rompe el CRC. Sonda P11 (simulando CRLF en Linux) → **0 registros** recuperados, y por el punto 2 el fichero se trunca entero. Las ramas `win32` llevan `pragma: no cover` y no hay CI en Windows.
 - **Daño:** camino abierto. El README anuncia `msvcrt.locking` como soporte multiplataforma.
 - **Sesgo:** optimista.
 - **Falsación:** ejecutar la suite en Windows con el WAL y obtener los registros.
-- **Remedio (código):** abrir en binario (`"ab"`) o con `newline=""`. Mientras no haya CI en Windows, el README debe decir «probado solo en POSIX».
-- **Estado:** PENDIENTE
+- **Remedio (código):** escribir en binario. El README dirá en qué plataformas está verificado.
+- **Ampliación:**
+  1. **Challenge.**
+     - Hay tres aperturas en modo texto: [sinks.py:226](../../../src/sfa/assiah/sinks.py#L226) (`materialize_batch`), [:241](../../../src/sfa/assiah/sinks.py#L241) (`flush_sync`) y [:262](../../../src/sfa/assiah/sinks.py#L262) (`os.fdopen(fd, "w", encoding="utf-8")` en `compact`).
+     - El modo binario es la forma natural, porque el CRC ya se calcula sobre bytes UTF-8 ([sinks.py:213](../../../src/sfa/assiah/sinks.py#L213)).
+     - Se descarta `newline=""`: deja el texto como intermediario sin ganar nada.
+  2. **Verificación.**
+     - En Linux, el modo texto no traduce `\n`, así que los bytes escritos no cambian y los WAL existentes siguen siendo legibles.
+     - El efecto en Windows no se puede ejecutar aquí; queda en el registro §5.
+     - Sin bloqueos: el cambio es correcto por la semántica del modo binario de Python, sin depender de la plataforma.
+  3. **Implementación.**
+     - `materialize_batch`: `open("ab")` + `fh.write(frame.encode("utf-8"))`.
+     - `compact`: `os.fdopen(fd, "wb")` + `fh.write(line.encode("utf-8"))`.
+     - `flush_sync`: `open("ab")`.
+  4. **Tests.**
+     - En Linux no se puede escribir un test que falle sin el cambio. La guarda será estática.
+     - **Aceptación:** `grep -nE 'open\("a"|fdopen\(fd, "w"' src/sfa/assiah/sinks.py` no devuelve nada, y `pytest` completo pasa.
+  5. **Documentación.** README (bloque de verificación local) y `claude.md` §3: «The `fcntl` code paths are verified on Linux with Python 3.12 and 3.14. The `msvcrt` branches for Windows ship without test coverage.»
+  - **Cierre.** Las tres aperturas se verificaron con `grep`. Se cayó la alternativa `newline=""`. Queda abierto, solo como afirmación sin verificar, el comportamiento en Windows.
+- **Estado:** AMPLIADO
 
 ### Motor (Yetzirah)
 
@@ -112,17 +232,59 @@ Formato de cada punto: **Evidencia** · **Daño** (hoy o camino abierto) · **Se
 - **Sesgo:** optimista. El README dice «Atomic Two-Phase Commits».
 - **Falsación:** que P4 o P6 terminen con el WAL vacío, o con el estado comprometido.
 - **Remedio:**
-  - Código: hacer `_encode_snapshot` **antes** de la I/O y añadir un `on_abort(committed)` que compense `before_commit` si falla `external_materialize`.
-  - Documentación, como alternativa: llamarlo «commit write-ahead con compensación a cargo del llamante», no 2PC.
-- **Estado:** PENDIENTE
+  - Código: hacer `_encode_snapshot` **antes** de la I/O, en `dispatch_outcome`, `undo` y `redo`.
+  - Documentación: el contrato pasa a llamarse «write-ahead commit en dos fases», y la compensación de `before_commit` corresponde a quien pasa `external_materialize`.
+- **Ampliación:**
+  1. **Challenge.** Hay dos raíces.
+     - (a) La codificación ROTA, que es cálculo puro, se hace después de la I/O ([engine.py:397](../../../src/sfa/yetzirah/engine.py#L397)). Lo mismo pasa en `redo` ([engine.py:515-521](../../../src/sfa/yetzirah/engine.py#L515-L521)) y en `undo` ([engine.py:493-499](../../../src/sfa/yetzirah/engine.py#L493-L499)).
+     - (b) No hay compensación cuando falla `external_materialize` después de `before_commit`.
+     - Se descarta el *hook* `on_abort` del esqueleto: quien pasa `external_materialize` ya puede envolverlo y compensar, que es exactamente lo que hace `SwarmOrchestrator._materialize_candidate` ([reconciler.py:144-151](../../../src/sfa_ai/reconciler.py#L144-L151)). Un *hook* en el motor sería otra API para algo que ya se puede expresar.
+     - El defecto que queda en (b) es el nombre: «Atomic 2PC» promete atomicidad entre participantes, y aquí no la hay.
+  2. **Verificación.**
+     - Con (a), un fallo ROTA se lanza antes de cualquier efecto externo.
+     - Codificar `self._tiferet_state` antes de la I/O equivale a hacerlo después, porque con `_io_lock` tomado ningún otro mutador cambia el estado: `undo` y `redo` toman `_io_lock` ([engine.py:488](../../../src/sfa/yetzirah/engine.py#L488), [:510](../../../src/sfa/yetzirah/engine.py#L510)), y `abort_unmaterialized_commit` lo hará tras el punto 7.
+     - **Dependencia:** el punto 7 se implementa antes que este.
+     - Sin bloqueos.
+  3. **Implementación.**
+     - `dispatch_outcome`: dentro del bloque `with self._lock:` de [engine.py:370-388](../../../src/sfa/yetzirah/engine.py#L370-L388), tras calcular `committed`, se añadirá `snapshot = self._encode_snapshot(self._tiferet_state)`. La línea 397 pasará a ser `self._hod_history.append(snapshot)`.
+     - `undo`: en el bloque de [engine.py:489-492](../../../src/sfa/yetzirah/engine.py#L489-L492) se calculará `redo_snapshot = self._encode_snapshot(self._tiferet_state)`, y la línea 499 añadirá ese valor.
+     - `redo`: en el bloque de [engine.py:511-514](../../../src/sfa/yetzirah/engine.py#L511-L514) se calculará `hod_snapshot = self._encode_snapshot(self._tiferet_state)`, y la línea 521 añadirá ese valor.
+  4. **Tests.**
+     - Nuevo `test_p06_rota_violation_raises_before_side_effects`: el escenario P6 espera `ValueError`, `side == []` y `state == 0`.
+     - Nuevo `test_p06_failed_materialization_leaves_state_unpublished`: el escenario P4 espera `state == 0`, `version == 0` y `before_commit` llamado una vez (fija el contrato documentado).
+     - Siguen pasando [test_architecture.py:175](../../../tests/test_architecture.py#L175), [:189](../../../tests/test_architecture.py#L189) y [:310](../../../tests/test_architecture.py#L310).
+     - **Aceptación:** `pytest tests/test_audit_2026_11_25.py -k p06` pasa, y `pytest` completo pasa.
+  5. **Documentación.** Se cambia en README (garantía 1 y fila «Concurrency & Async» de la tabla de amenazas), `claude.md` (§1, invariante 4, y §2, Layer 3), el `abstract` de `CITATION.cff` y los párrafos 3, 8, 10 y 16 del whitepaper.
+     - Texto: «**Write-ahead commit in two phases.** Phase 1 (under `_io_lock`): `before_commit` and `external_materialize` receive the validated candidate, whose Hod snapshot is already encoded and ROTA-verified. Phase 2 (under `_lock`): the state is published and the version incremented. Readers of `engine.state` only observe states whose Phase 1 completed. When `external_materialize` raises, the state is not published; the caller compensates `before_commit` effects by wrapping `external_materialize` (as `SwarmOrchestrator._materialize_candidate` does).»
+     - Las expresiones «Atomic», «2PC» y «Two-Phase Commit» salen de esos textos.
+  - **Cierre.** Las tres rutas (`dispatch`, `undo`, `redo`) se verificaron en `engine.py`. Se cayó `on_abort` del esqueleto, y apareció el mismo defecto en `undo` y `redo`. No queda nada abierto; la dependencia es el punto 7.
+- **Estado:** AMPLIADO
 
 #### 7. `rollback_plan` pierde su efecto si hay un dispatch en curso: el plan revertido resucita
 - **Evidencia:** `abort_unmaterialized_commit` modifica el estado solo bajo `_lock`, sin `_io_lock` ([engine.py:457](../../../src/sfa/yetzirah/engine.py#L457)). El dispatch concurrente comprobó la versión en la línea 372 y escribe en la 399 sin volver a comprobarla. Sonda P5: `rollback_plan(p1)` devuelve `True` y emite la compensación, pero `p1` **vuelve a estar** en `approved_plans`.
 - **Daño:** **hoy**, cuando hay planes concurrentes con un sink lento (red). Se compensa externamente algo que el estado interno sigue dando por aprobado.
 - **Sesgo:** optimista. El docstring dice «sin afectar commits concurrentes».
 - **Falsación:** que P5 termine sin `p1`.
-- **Remedio (código):** tomar `_io_lock` en `abort_unmaterialized_commit`, o volver a comprobar `self._version == expected_version` justo antes de la línea 397.
-- **Estado:** PENDIENTE
+- **Remedio (código):** tomar `_io_lock` en `abort_unmaterialized_commit`.
+- **Ampliación:**
+  1. **Challenge.**
+     - La raíz es que `abort_unmaterialized_commit` ([engine.py:451-485](../../../src/sfa/yetzirah/engine.py#L451-L485)) es el único mutador de estado que no toma `_io_lock`; `undo` y `redo` sí lo toman ([engine.py:488](../../../src/sfa/yetzirah/engine.py#L488), [:510](../../../src/sfa/yetzirah/engine.py#L510)).
+     - Se descarta la alternativa del esqueleto (volver a comprobar la versión antes de la línea 397): llegaría tarde, con la I/O ya hecha sobre un estado obsoleto.
+     - Medición C6: con el lock, el rollback espera a que termine la I/O, y luego `p1` queda fuera y `g2` dentro.
+  2. **Verificación (orden de locks).**
+     - `rollback_plan`: `_maljut_lock` ([reconciler.py:205](../../../src/sfa_ai/reconciler.py#L205)) → `_io_lock` (nuevo).
+     - `dispatch`: `_io_lock` → `external_materialize` → `_materialize_candidate`, que no toma `_maljut_lock` ([reconciler.py:144-151](../../../src/sfa_ai/reconciler.py#L144-L151)).
+     - `rollback`: `_maljut_lock` → `undo` (`_io_lock`) → `on_undo` → `_maljut_lock` (es un `RLock` del mismo hilo).
+     - No hay ciclos. Sin bloqueos.
+  3. **Implementación.**
+     - El cuerpo de `abort_unmaterialized_commit` se envolverá en `with self._io_lock:`, por fuera del `with self._lock:` actual.
+     - El docstring ([engine.py:456](../../../src/sfa/yetzirah/engine.py#L456)) dirá: «Se serializa con los commits en curso (`_io_lock`).»
+  4. **Tests.**
+     - Nuevo `test_p07_rollback_plan_during_inflight_commit_stays_rolled_back`: el escenario P5/C6 con `threading.Event` y timeouts de 5 s espera rollback `True`, `p1` ausente y `g2` presente.
+     - **Aceptación:** ese test pasa, y también `pytest tests/test_architecture.py::test_swarm_sink_failure_with_compensate_sink_does_not_deadlock_or_corrupt_concurrent_commits`.
+  5. **Documentación.** README, fila «Concurrency & Async»: «`rollback_plan(plan_id)` is serialized with in-flight commits and retracts the plan from the state and from Hod history.»
+  - **Cierre.** Verificado con C6 en memoria y con el análisis del orden de locks. Se cayó la alternativa de volver a comprobar la versión. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 #### 8. Guevurá valida el candidato, pero lo que se publica es `on_commit(candidato)`
 - **Evidencia:**
@@ -131,8 +293,20 @@ Formato de cada punto: **Evidencia** · **Daño** (hoy o camino abierto) · **Se
 - **Daño:** camino abierto. En el enjambre, `on_commit` solo añade el plan aprobado, que es inocuo. El enunciado formal «todo estado publicado satisface Guevurá» es falso en general.
 - **Sesgo:** optimista, solo en la formulación.
 - **Falsación:** un `on_commit` que viole el invariante y quede publicado.
-- **Remedio:** documentar el invariante exacto («Guevurá valida el candidato previo a `on_commit`; `on_commit` debe preservar el invariante»), o volver a validar tras `on_commit`.
-- **Estado:** PENDIENTE
+- **Remedio (documentación):** documentar el invariante exacto.
+- **Ampliación:**
+  1. **Challenge.**
+     - Volver a validar tras `on_commit` duplicaría el coste de Guevurá (análisis AST y SQL de cada plan) para vigilar un *hook* que el proyecto solo usa para añadir el plan aprobado (`_record_approved_plan`, [reconciler.py:60-67](../../../src/sfa_ai/reconciler.py#L60-L67)).
+     - `reconcile_concurrent` solo lo usa `_retract_plan_by_id`, que únicamente retira planes.
+     - El contrato documentado es la solución mínima y exacta. Sesgo optimista, solo en la formulación.
+  2. **Verificación.** Los dos usos internos preservan el invariante por construcción. Sin bloqueos.
+  3. **Implementación.** El docstring de `SephiroticEngine` ([engine.py:223](../../../src/sfa/yetzirah/engine.py#L223)) ganará la frase del apartado 5.
+  4. **Tests.**
+     - No hay comportamiento nuevo que probar.
+     - **Aceptación:** `grep -n "must preserve the Guevura invariant" README.md claude.md src/sfa/yetzirah/engine.py` devuelve una línea en cada fichero.
+  5. **Documentación.** README (garantía 1), `claude.md` (§1) y el docstring: «Guevura validates every candidate against its base state. `on_commit` and `reconcile_concurrent` receive already validated states and must preserve the Guevura invariant; in `SwarmOrchestrator` they only append or retract approved plans.»
+  - **Cierre.** Los dos usos se verificaron en `reconciler.py`. Se cayó la opción de volver a validar. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 #### 9. `max_reconciliation_steps=0` se acepta y rechaza todo intent válido
 - **Evidencia:** sin validación en [engine.py:249-252](../../../src/sfa/yetzirah/engine.py#L249-L252); el bucle de [engine.py:347](../../../src/sfa/yetzirah/engine.py#L347) no se ejecuta. Sonda P7 → `rejected`.
@@ -140,11 +314,22 @@ Formato de cada punto: **Evidencia** · **Daño** (hoy o camino abierto) · **Se
 - **Sesgo:** conservador (rechaza de más), así que la prioridad es baja.
 - **Falsación:** que el constructor lance `ValueError` con 0.
 - **Remedio (código):** `if max_reconciliation_steps < 1: raise ValueError`.
-- **Estado:** PENDIENTE
+- **Ampliación:**
+  1. **Challenge.**
+     - La validación pertenece al constructor, junto a las otras dos ([engine.py:249-252](../../../src/sfa/yetzirah/engine.py#L249-L252)).
+     - `SwarmOrchestrator` pasa `max_reflection_steps` al motor ([reconciler.py:107](../../../src/sfa_ai/reconciler.py#L107)), así que hereda la misma validación sin código propio.
+  2. **Verificación.** Ningún test ni ejemplo usa 0. Sin bloqueos.
+  3. **Implementación.** Tras [engine.py:252](../../../src/sfa/yetzirah/engine.py#L252): `if max_reconciliation_steps < 1: raise ValueError("max_reconciliation_steps debe ser mayor que cero.")`.
+  4. **Tests.**
+     - Nuevo `test_p09_zero_reconciliation_steps_is_rejected`: `pytest.raises(ValueError)`.
+     - **Aceptación:** ese test pasa.
+  5. **Documentación.** Whitepaper, párrafo 15: «… for at most K = max_reconciliation_steps ≥ 1 Guevura evaluations per CAS attempt, which bounds each dispatch to K × max_cas_retries evaluations.» (El acotamiento real es por intento CAS, [engine.py:339-347](../../../src/sfa/yetzirah/engine.py#L339-L347).)
+  - **Cierre.** Verificado en `engine.py`. Al revisarlo apareció también que la cota «O(K)» del whitepaper es en realidad por intento CAS, y se corrige en el mismo texto. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 ### Guardrails y sandbox (`sfa_ai`)
 
-#### 10. `SqlReadOnlyGuard` se elude por al menos 5 vías con `allowed_tables={"users"}`
+#### 10. `SqlReadOnlyGuard` se elude por al menos 7 vías con `allowed_tables={"users"}`
 - **Evidencia:** sonda P9; todas las consultas dan **0 violaciones**:
 
   | Consulta | Dialecto | Por qué pasa |
@@ -154,43 +339,134 @@ Formato de cada punto: **Evidencia** · **Daño** (hoy o camino abierto) · **Se
   | `SELECT * FROM users STRAIGHT_JOIN secrets` | MySQL | `\bJOIN` no casa dentro de `STRAIGHT_JOIN` |
   | `SELECT a FROM users #'⏎, secrets -- '` | MySQL | el lexer no trata `#` como comentario y toma `'…'` por un literal |
   | `SELECT * FROM otherschema.users` | todos | solo se compara el último componente ([guardrails.py:1080](../../../src/sfa_ai/guardrails.py#L1080)) |
+  | `SELECT 1 --1 FROM secrets` (C2) | MySQL | el lexer trata `--1` como comentario; MySQL exige un espacio tras `--` y lo lee como `- -1` |
+  | `SELECT * FROM (secrets)` (C2) | **SQLite** | igual que la segunda fila, sin `JOIN` |
 
   Control: `SELECT * FROM users, secrets` sí se bloquea. Sonda P9b: SQLite ejecuta la segunda consulta y devuelve `[('hunter2', 1)]`.
 - **Daño:** **hoy**, filtración de tablas no autorizadas. El README presenta el guard como *allowlist* de tablas.
 - **Sesgo:** optimista y de seguridad.
 - **Falsación:** que cada vector produzca `FORBIDDEN_SQL_TABLE`.
 - **Remedio:**
-  - Código: añadir `TABLE` a las palabras prohibidas, tratar `(` tras `FROM`/`JOIN` como un nuevo inicio de lista de tablas, usar `\w*JOIN`, tratar `#` como comentario o rechazarlo, y comparar el nombre cualificado completo.
+  - Código: extraer las tablas con una máquina de estados de la cláusula `FROM`, prohibir `TABLE`, rechazar `#` y el `--` sin espacio, y comparar el nombre cualificado completo.
   - Documentación, obligatoria aunque se arregle el código: es un **filtro léxico heurístico**, no un parser. La garantía de solo lectura la da el rol `READ ONLY` de la base de datos, y la tabla de amenazas debe ponerlo como requisito, no como «adaptador enterprise» opcional.
-- **Estado:** PENDIENTE
+- **Ampliación:**
+  1. **Challenge.**
+     - La raíz es la extracción por segmentos de regex: `TABLE_CLAUSE_PATTERN` + `SQL_STOP_WORDS` ([guardrails.py:819-848](../../../src/sfa_ai/guardrails.py#L819-L848)) y `_extract_referenced_tables` ([guardrails.py:989-1004](../../../src/sfa_ai/guardrails.py#L989-L1004)). Solo modela «primer token tras `FROM`/`JOIN`».
+     - Cada vía de la tabla es una posición de tabla que la regex no modela: paréntesis, `TABLE`, `X_JOIN` o una coma tras `ON`. A eso se suman dos ambigüedades del lexer (`#` y `--x`) y la comparación por el último componente.
+     - Parchear regex por vía sería perseguir síntomas. La solución de raíz es una máquina de estados sobre tokens que sabe en qué posición se espera una tabla.
+     - Se descarta tratar `#` como comentario: en PostgreSQL `#` es XOR, y el guard dejaría de ver texto que PG sí ejecuta, lo que invierte el ataque. Rechazarlo es la única opción que falla en cerrado.
+     - SQLite ofrece, en la stdlib, una barrera robusta del lado de la ejecución: `sqlite3.Connection.set_authorizer`. Se documenta para quien ejecute en SQLite; no se añade código al paquete (YAGNI).
+  2. **Verificación.**
+     - Prototipo en memoria ([`01-sondas/proto_guards.py`](01-sondas/proto_guards.py)): bloquea los 10 vectores (los 7 de la tabla, una coma tras `ON`, una subconsulta en `WHERE` y el control), acepta las 7 consultas legítimas (`a, (b + 1)`, `extract(year FROM …)`, `trim(both ' ' FROM …)`, `LEFT JOIN … ON … GROUP BY`, CTE con `JOIN`, un comentario final y `'a#b--c'` dentro de un literal), y la suite sigue en 50/50.
+     - Restricción que se documenta: `#` (incluidos los operadores JSON `#>` de PostgreSQL) y `--` sin espacio se rechazan.
+     - Un filtro léxico no puede demostrarse completo frente a todos los dialectos. Por eso la garantía de solo lectura se documenta como responsabilidad de la base de datos. No es un bloqueo: es el reparto correcto de responsabilidades, declarado.
+  3. **Implementación** (el prototipo es el parche).
+     - `ALWAYS_FORBIDDEN_KEYWORDS` ([guardrails.py:802-805](../../../src/sfa_ai/guardrails.py#L802-L805)): se añade `TABLE` a la alternancia.
+     - `_scrub_sql` ([guardrails.py:891-987](../../../src/sfa_ai/guardrails.py#L891-L987)), en el bucle principal y fuera de literales e identificadores:
+       - `#` → `return None, None, "FORBIDDEN_HASH_TOKEN"`.
+       - En la rama `--` ([guardrails.py:958](../../../src/sfa_ai/guardrails.py#L958)), si `i + 2 < n and not raw_query[i + 2].isspace()` → `return None, None, "FORBIDDEN_AMBIGUOUS_LINE_COMMENT"`.
+     - `TABLE_CLAUSE_PATTERN` y `SQL_STOP_WORDS` se sustituyen por `TOKEN_PATTERN`, `FROM_MODIFIERS`, `CLAUSE_BREAKERS` y `FROM_ARG_FUNCTIONS`, con los mismos valores que el prototipo.
+     - `_extract_referenced_tables` se reescribe en su cuerpo con la función `_extract` del prototipo: una pila de `[in_from, expecting_table, from_allowed]` por nivel de paréntesis.
+     - `check_plan` ([guardrails.py:1078-1084](../../../src/sfa_ai/guardrails.py#L1078-L1084)) compara `tbl.lower()` completo contra `_allowed_tables`.
+     - El docstring de la clase ([guardrails.py:797](../../../src/sfa_ai/guardrails.py#L797)) añade: «Filtro léxico de defensa en profundidad; la solo-lectura la garantiza la base de datos.»
+  4. **Tests.**
+     - Nuevo `test_p10_sql_guard_blocks_from_clause_bypasses`: los 10 vectores de `proto_vectors.py` dan `FORBIDDEN_*`.
+     - Nuevo `test_p10_sql_guard_keeps_legitimate_queries`: las 7 consultas legítimas dan `[]`.
+     - Nuevo `test_p10_sqlite_parenthesized_join_is_blocked`: se ejecuta `SELECT * FROM (secrets)` en SQLite como control de que el vector es real, y el guard lo bloquea.
+     - Sigue pasando el resto de tests SQL de [test_architecture.py](../../../tests/test_architecture.py), [test_ai_swarm.py](../../../tests/test_ai_swarm.py) y [test_final_audit.py](../../../tests/test_final_audit.py).
+     - **Aceptación:** `pytest tests/test_audit_2026_11_25.py -k p10` pasa, y `pytest` completo pasa.
+  5. **Documentación.**
+     - README (garantía 5 y fila «Database Boundary» de la tabla de amenazas), `claude.md` (§2, `guardrails.py`) y whitepaper (párrafos 34 y 39): «`SqlReadOnlyGuard` is a lexical defense-in-depth filter: it tracks table positions in `FROM`/`JOIN` clauses (including parenthesized joins and subqueries), compares fully qualified names against `allowed_tables`, and rejects `TABLE`, `#` and `--` without trailing whitespace. Read-only enforcement belongs to the database: a `READ ONLY` role with `statement_timeout` on PostgreSQL/MySQL, or `sqlite3.Connection.set_authorizer` on SQLite.»
+     - En la tabla de amenazas, el rol de solo lectura pasa de la columna «Enterprise» a la columna «Standard» como requisito.
+  - **Cierre.** Verificado con el prototipo, la suite y SQLite. Aparecieron 2 vías nuevas (C2) y una tercera estructural (coma tras `ON`). Se cayó la opción de tratar `#` como comentario. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 #### 11. `AstCodeSafetyGuard` deja pasar reservas de memoria arbitrarias vía formato de cadenas
 - **Evidencia:** sonda P8: `"%999999999d" % 1` y `f"{1:>999999999}"` pasan con 0 violaciones; el operador `%` (`ast.Mod`) no se inspecciona. P8b: el sandbox reserva y devuelve 100 MB sin error. Además, un paso `python_exec` sin la clave `code` se valida como código vacío ([guardrails.py:239](../../../src/sfa_ai/guardrails.py#L239)).
 - **Daño:** camino abierto. La cota real la pone `RLIMIT_AS`, y solo si se pudo aplicar (punto 12). El guard por sí solo no acota recursos.
 - **Sesgo:** optimista.
 - **Falsación:** que esas tres expresiones produzcan violaciones.
-- **Remedio (código):** rechazar `BinOp(Mod)` con un literal `str` a la izquierda, y anchos o precisiones mayores que `MAX_STRING_LITERAL_LEN` en `format_spec`. Rechazar un paso sin `code`.
-- **Estado:** PENDIENTE
+- **Remedio (código):** acotar el ancho y la precisión de formato (`%` y `format_spec`) a `MAX_STRING_LITERAL_LEN`, y rechazar un paso sin `code` de tipo `str`.
+- **Ampliación:**
+  1. **Challenge.**
+     - La raíz es que el guard solo modela la reserva de memoria del operador `*` sobre secuencias ([guardrails.py:630-667](../../../src/sfa_ai/guardrails.py#L630-L667)). El formateo con ancho es otro operador que reserva memoria y no está modelado.
+     - C3 descartó `strftime` como vector: con un ancho enorme devuelve `""`.
+     - `str(step.arguments.get("code", ""))` ([guardrails.py:239](../../../src/sfa_ai/guardrails.py#L239)) toma la ausencia de `code` como un programa vacío. Es la regla 9: una ausencia leída como valor.
+  2. **Verificación.**
+     - Prototipo: bloquea `"%999999999d" % 1`, `f"{1:>999999999}"`, `f"{1:>{w}}"` y `fmt % 3` con `fmt` de tipo cadena; acepta `"%.2f" % x`, `f"{x:>10}"`, `10 % 3` y `n % 2`.
+     - Suite: 50/50.
+     - La cota efectiva de recursos sigue siendo el sandbox (punto 12). El guard rechaza patrones conocidos y se documenta así.
+     - Sin bloqueos.
+  3. **Implementación.**
+     - En el bucle de `_inspect_ast` ([guardrails.py:564](../../../src/sfa_ai/guardrails.py#L564)) se añadirán dos ramas `elif` antes de `ast.Import`, copiadas de `_inspect` en `proto_guards.py`:
+       - `BinOp(Mod)` con operando izquierdo de tipo cadena (`_is_sequence_expr`):
+         - Si es un literal `str`, cada ancho o precisión de `%…` que sea `*` o mayor que `MAX_STRING_LITERAL_LEN` → `FORBIDDEN_FORMAT_WIDTH`.
+         - Si no es literal → `FORBIDDEN_DYNAMIC_FORMAT_STRING`.
+       - `FormattedValue` con `format_spec`:
+         - Un `FormattedValue` anidado → `FORBIDDEN_DYNAMIC_FORMAT_SPEC`.
+         - Un número mayor que la cota → `FORBIDDEN_FORMAT_WIDTH`.
+     - `check_plan` ([guardrails.py:234-241](../../../src/sfa_ai/guardrails.py#L234-L241)): `raw = step.arguments.get("code")`; si `not isinstance(raw, str)`, añade `STEP[{idx}] MISSING_OR_NON_STRING_CODE` y pasa al siguiente paso.
+  4. **Tests.**
+     - Nuevo `test_p11_format_width_allocations_are_rejected`: los 4 casos que deben bloquearse.
+     - Nuevo `test_p11_bounded_formatting_is_allowed`: los 4 casos legítimos.
+     - Nuevo `test_p11_missing_code_is_rejected`.
+     - **Aceptación:** `pytest tests/test_audit_2026_11_25.py -k p11` pasa, y `pytest` completo pasa.
+  5. **Documentación.** README (garantía 5), `claude.md` (§2, `AstCodeSafetyGuard`) y whitepaper (párrafo 33): «Formatting widths and precisions (`%` operator and f-string format specs) are bounded by `MAX_STRING_LITERAL_LEN`. The AST guard rejects known allocation patterns; the effective resource bound is the sandbox's RLIMIT set.»
+  - **Cierre.** Verificado con el prototipo y la suite. Se cayó el vector `strftime` (C3). Apareció el caso dinámico `fmt % x`. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 #### 12. Sandbox: límites que fallan en silencio, una «purga de `sys.modules`» que no existe y un solo límite de memoria
 - **Evidencia:**
-  - `strict_rlimits=False` por defecto ([sandbox.py:104](../../../src/sfa_ai/sandbox.py#L104)). Sonda P10: con un `RLIMIT_CPU` imposible, el código se ejecuta igual y devuelve `success=True` sin avisar. Con `strict=True` se obtiene el código de salida 125 (P10b), que es lo correcto.
+  - `strict_rlimits=False` por defecto ([sandbox.py:25](../../../src/sfa_ai/sandbox.py#L25)). Sonda P10: con un `RLIMIT_CPU` imposible, el código se ejecuta igual y devuelve `success=True` sin avisar. Con `strict=True` se obtiene el código de salida 125 (P10b), que es lo correcto.
   - `grep sys.modules src/sfa_ai/sandbox.py` → nada. README:138, `claude.md`:21 y el whitepaper afirman «purged `sys.modules`».
-  - [sandbox.py:128-131](../../../src/sfa_ai/sandbox.py#L128-L131) aplica **el primero** de `AS`/`DATA`/`RSS` que funciona (`break`), no los tres. `RLIMIT_RSS` no tiene efecto en Linux.
+  - [sandbox.py:49-52](../../../src/sfa_ai/sandbox.py#L49-L52) aplica **el primero** de `AS`/`DATA`/`RSS` que funciona (`break`), no los tres. `RLIMIT_RSS` no tiene efecto en Linux.
   - No hay red ni sistema de ficheros aislados. Si se elude el guard AST, el proceso hijo puede leer cualquier fichero del usuario.
 - **Daño:** **hoy**, en la documentación. Camino abierto en ejecución (macOS, contenedores donde `setrlimit` falla).
 - **Sesgo:** optimista y de seguridad.
 - **Falsación:** que el código contenga una purga de `sys.modules`, o que P10 devuelva `success=False`.
-- **Remedio:** `strict_rlimits=True` por defecto, o al menos devolver los límites no aplicados en `stderr`. Quitar «purged `sys.modules`» de README, `claude.md` y whitepaper, o implementarla. Redactarlo como «`RLIMIT_AS` (o `DATA` si `AS` falla)».
-- **Estado:** PENDIENTE
+- **Remedio:** `strict_rlimits=True` por defecto, avisar en `stderr` cuando no es estricto, quitar «purged `sys.modules`» de la documentación y describir con exactitud el límite de memoria.
+- **Ampliación:**
+  1. **Challenge.**
+     - (a) Un límite de seguridad debe fallar en cerrado por defecto. C4 confirma que en Linux, con `strict_rlimits=True`, el test existente sigue dando `13`.
+     - (b) Se descarta implementar la purga de `sys.modules`, porque no aporta nada: el código ejecutado recibe unos *builtins* sin otro `__import__` que el filtro de lista blanca (el `sb['__import__'] = si` del runner, [sandbox.py:59-60](../../../src/sfa_ai/sandbox.py#L59-L60)), y `sys` no está en esa lista. El defecto es solo documental.
+     - (c) Aplicar el primer límite de memoria que funcione es correcto (`RLIMIT_AS` es el más fuerte en Linux). El defecto es describirlo como si fueran tres.
+     - (d) En modo no estricto, el silencio es el defecto (regla 9).
+  2. **Verificación.**
+     - En plataformas sin `RLIMIT_AS`, como macOS, el modo por defecto devolverá 125. Es la conducta correcta, y quien quiera ejecutar ahí desactiva el modo estricto de forma explícita y documentada.
+     - Sin bloqueos.
+  3. **Implementación.**
+     - [sandbox.py:25](../../../src/sfa_ai/sandbox.py#L25): `strict_rlimits: bool = True`.
+     - En el runner, la línea [sandbox.py:53](../../../src/sfa_ai/sandbox.py#L53) se sustituye por:
+       `"if errs or not mem_ok:\n    if strict: sys.exit(125)\n    sys.stderr.write('SFA_RLIMIT_NOT_APPLIED: ' + '; '.join(errs or ['memory']) + '\\n')\n"`
+  4. **Tests.**
+     - [test_final_audit.py:101](../../../tests/test_final_audit.py#L101) sigue pasando (C4).
+     - Nuevo `test_p12_unapplicable_rlimit_fails_closed_by_default`: `cpu_seconds=-5` → `returncode == 125`.
+     - Nuevo `test_p12_non_strict_reports_unapplied_limits`: con `strict_rlimits=False` → `success is True` y `"SFA_RLIMIT_NOT_APPLIED"` en `stderr`.
+     - **Aceptación:** `pytest tests/test_audit_2026_11_25.py -k p12` pasa, y `grep -rn "sys.modules" README.md claude.md` no devuelve nada.
+  5. **Documentación.** README (garantía 5 y fila «Execution Sandbox»), `claude.md` (§2, `sandbox.py`) y whitepaper (párrafo 35): «`SubprocessPythonSandbox` runs AST-approved code in `python -I -S` with `env={}`, restricted builtins and an allowlist import hook, `RLIMIT_CPU`, `RLIMIT_FSIZE=0` and one memory limit (`RLIMIT_AS`, or `RLIMIT_DATA` where `AS` is unavailable). With `strict_rlimits=True` (default) any limit that cannot be applied stops execution with exit code 125; with `False` it runs and reports `SFA_RLIMIT_NOT_APPLIED` on stderr. Network and filesystem-read isolation come from the deployment layer (microVM, gVisor or network-isolated container).»
+  - **Cierre.** Verificado con C4, P10 y P10b, y con el runner de `sandbox.py`. Se cayó la opción de implementar la purga. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 #### 13. `execute_with_observation` devuelve `True` aunque agote los turnos sin `FINAL`
-- **Evidencia:** [reconciler.py:347](../../../src/sfa_ai/reconciler.py#L347).
+- **Evidencia:** [reconciler.py:201](../../../src/sfa_ai/reconciler.py#L201).
 - **Daño:** camino abierto. El llamante confunde «se acabó el presupuesto» con «convergió».
 - **Sesgo:** optimista.
 - **Falsación:** que una ejecución sin `FINAL` devuelva `False`.
-- **Remedio (código):** devolver `False` o un estado tri-valor (`converged` / `exhausted` / `rejected`).
-- **Estado:** PENDIENTE
+- **Remedio (código):** devolver `False` al agotar los turnos.
+- **Ampliación:**
+  1. **Challenge.**
+     - Se descarta el estado de tres valores: cambia el tipo de retorno y obliga a tocar a cada llamante para distinguir algo que la tupla de observaciones ya permite inspeccionar.
+     - El único llamante es [test_architecture.py:776](../../../tests/test_architecture.py#L776), que converge con `FINAL` en el turno 2, así que no le afecta.
+  2. **Verificación.** Sin bloqueos.
+  3. **Implementación.**
+     - [reconciler.py:201](../../../src/sfa_ai/reconciler.py#L201): `return False, tuple(observations)`.
+     - El docstring ([reconciler.py:176](../../../src/sfa_ai/reconciler.py#L176)) añade: «Devuelve True solo cuando un paso único marca `FINAL`.»
+  4. **Tests.**
+     - Nuevo `test_p13_exhausted_observation_loop_returns_false`: un planner que nunca marca `FINAL`, con `max_observation_turns=2` → `(False, obs)` con `len(obs) == 2`.
+     - **Aceptación:** ese test pasa y [test_architecture.py:743](../../../tests/test_architecture.py#L743) sigue pasando.
+  5. **Documentación.** `claude.md` (§2, `reconciler.py`): «bounded ReAct `execute_with_observation()` (returns `True` only when a step converges with `FINAL`)».
+  - **Cierre.** Verificado con `grep` que solo hay un llamante. Se cayó la opción de tres valores. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 ### Memoria compartida y rendimiento
 
@@ -200,7 +476,33 @@ Formato de cada punto: **Evidencia** · **Daño** (hoy o camino abierto) · **Se
 - **Sesgo:** optimista. «IPC-synchronized», «create=True/False».
 - **Falsación:** que, tras terminar el consumidor, el segmento siga adjuntable.
 - **Remedio (código):** pasar `track=False` cuando `not create` en ≥ 3.13; en 3.12, `resource_tracker.unregister`. Añadir un test con `subprocess`.
-- **Estado:** PENDIENTE
+- **Ampliación:**
+  1. **Challenge.**
+     - La raíz es que CPython registra también la adjunción (`create=False`) en el `resource_tracker` del proceso consumidor, y ese tracker hace `unlink` del segmento al terminar.
+     - En ≥ 3.13 la solución nativa es `track=False`. En 3.12 hay que llamar a `resource_tracker.unregister`.
+     - Typeshed declara `track` solo bajo `sys.version_info >= (3, 13)` (`mypy/typeshed/stdlib/multiprocessing/shared_memory.pyi`, líneas 13 y 15) y no declara `_name`. Por eso, en 3.12, el nombre se forma como `"/" + name` (la forma registrada en POSIX), que es lo que prueba `ipc_fix.py`.
+     - Con `python_version = "3.12"`, mypy considera inalcanzable la rama de 3.13 y no la comprueba.
+  2. **Verificación.**
+     - C7: segmento vivo y `buf[0]=42`, tanto en 3.14.5 como en 3.12.3.
+     - En Windows no hay tracker de memoria compartida, por eso la rama de 3.12 está limitada a `os.name == "posix"`.
+     - Sin bloqueos.
+  3. **Implementación.** [engine.py:82](../../../src/sfa/yetzirah/engine.py#L82) se sustituye por:
+     ```python
+     if sys.version_info >= (3, 13):
+         self._shm = SharedMemory(create=create, size=byte_size, name=name, track=create)
+     else:
+         self._shm = SharedMemory(create=create, size=byte_size, name=name)
+         if not create and os.name == "posix":
+             from multiprocessing import resource_tracker
+             resource_tracker.unregister(f"/{self._shm.name}", "shared_memory")
+     ```
+     Así `import os` ([engine.py:6](../../../src/sfa/yetzirah/engine.py#L6)) pasa a usarse, lo que también resuelve el F401 del punto 19.
+  4. **Tests.**
+     - Nuevo `test_p14_ipc_consumer_process_does_not_unlink_segment`: el creador escribe; un `subprocess` con `sys.executable` y `PYTHONPATH=src` se adjunta con `ZeroGCBuffer(create=False)`, lee, cierra y termina; el creador vuelve a adjuntarse por nombre.
+     - **Aceptación:** `pytest tests/test_audit_2026_11_25.py -k p14` pasa en 3.14, y también con `uv run --no-project --python /usr/bin/python3.12 --with pytest -- python -m pytest tests/test_audit_2026_11_25.py -k p14` (con `PYTHONPATH=src:.`).
+  5. **Documentación.** README (garantía 4 y fila «Shared Memory IPC»), `claude.md` (Layer 3) y whitepaper (párrafo 22): «Consumer processes attach with `create=False` without registering the segment in their `resource_tracker`; the segment lifecycle (unlink) belongs to the creator.»
+  - **Cierre.** Verificado con C7 en las dos versiones y con el stub de typeshed. El remedio del esqueleto se confirma. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 #### 15. El speedup «5.47x–7.10x» no viene de `SharedMemory` y se obtuvo como máximo y mínimo de varias ejecuciones
 - **Evidencia:**
@@ -217,13 +519,41 @@ Formato de cada punto: **Evidencia** · **Daño** (hoy o camino abierto) · **Se
   - Atribuir la mejora a «actualización en sitio frente a reasignación inmutable».
   - Justificar `SharedMemory` solo por la compartición entre procesos (una vez arreglado el punto 14).
   - Medir aparte el coste de `ipc_lock`.
-- **Estado:** PENDIENTE
+- **Ampliación:**
+  1. **Challenge.**
+     - Lo que `ZeroGCBuffer` aporta de verdad es (1) estado numérico compartido entre procesos (una vez hecho el punto 14) y (2) actualizar ese estado en sitio sin crear objetos de estado.
+     - No aporta velocidad frente a estructuras mutables en el heap: una `list` es 3,2× más rápida y `array('d')` empata. El benchmark honesto compara con esas líneas base y publica medianas.
+     - La raíz del coste de `ipc_lock` es abrir el fichero de lock en cada llamada ([engine.py:101](../../../src/sfa/yetzirah/engine.py#L101)). Con el descriptor abierto una sola vez, el coste pasa de 19,90 a 1,73 µs (C5).
+     - El fichero `.lock` que queda en `/tmp` (P13b) se resuelve haciendo que el creador lo borre en `close()`.
+  2. **Verificación.**
+     - Que el creador borre el lock es seguro: los procesos ya adjuntos siguen bloqueando el mismo inodo a través de su descriptor abierto. Un consumidor nuevo no puede adjuntarse, porque el creador hace `unlink` del segmento en el mismo `close()` ([engine.py:218](../../../src/sfa/yetzirah/engine.py#L218)), y la apertura del lock ocurre después de adjuntarse ([engine.py:82](../../../src/sfa/yetzirah/engine.py#L82) → [:96](../../../src/sfa/yetzirah/engine.py#L96)).
+     - Restricción que se documenta: el `close()` del creador cierra el ciclo de vida, y los consumidores terminan antes.
+     - Sin bloqueos.
+  3. **Implementación.**
+     - `ZeroGCBuffer.__init__`: `self._ipc_lock_fh = self._ipc_lock_path.open("a+b")` justo después de [engine.py:96](../../../src/sfa/yetzirah/engine.py#L96).
+     - `ipc_lock` usará `self._ipc_lock_fh`, sin abrir el fichero.
+     - `close()` cerrará el descriptor y, si `self._owns_segment`, hará `self._ipc_lock_path.unlink(missing_ok=True)`.
+     - `_cleanup_shm` recibirá también el descriptor y la ruta, para que el *finalizer* haga lo mismo.
+     - Benchmark ([bench_zero_gc.py](../../../benchmarks/bench_zero_gc.py)):
+       - Nuevo `_measure_mutable_list(levels, iterations)` con `[[energy, velocity], …]`.
+       - `run_benchmark(levels, iterations, repeats=5)` devolverá la mediana de `repeats` ejecuciones para cada *throughput*.
+       - `BenchmarkReport` gana `list_ticks_per_sec` y `repeats`, y `main()` los imprime.
+  4. **Tests.**
+     - [test_benchmarks.py](../../../tests/test_benchmarks.py) añade `assert report.list_ticks_per_sec > 0` y `assert report.repeats >= 1`.
+     - Nuevo `test_p15_owner_close_removes_ipc_lock_file`.
+     - No se añaden aserciones de rendimiento (serían inestables).
+     - **Aceptación:** `pytest tests/test_benchmarks.py tests/test_audit_2026_11_25.py -k "benchmark or p15"` pasa, y `python benchmarks/bench_zero_gc.py` imprime la mediana de N=5 para las tres variantes.
+  5. **Documentación.**
+     - El *badge* del README pasa a «Memory: Zero-Alloc Hot Loop», sin la cifra de speedup.
+     - README (garantía 4 y sección «Benchmarks») y whitepaper (párrafo 23), con las cifras que imprima el benchmark nuevo: «`ZeroGCBuffer` keeps numeric state in one contiguous `SharedMemory` segment shared across processes and updates it in place: `tracemalloc` measures 0 net bytes in the hot loop. Against immutable snapshots (frozen dataclasses rebuilt every tick) it runs ≈N× faster (median of 5 runs); within a single process a heap `array('d')` performs the same and a mutable `list` is faster, so the buffer's value is zero-copy sharing across processes. `ipc_lock()` adds ≈2 µs per critical section.»
+  - **Cierre.** Verificado con `bench_fair.out` (las tres líneas base) y C5. Apareció la optimización del descriptor cacheado junto con la limpieza del lock. Las cifras finales del README las fijará la ejecución del benchmark nuevo durante la implementación. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 ### Fundamento formal (topología y ROTA)
 
 #### 16. La topología de «22 canales» no tiene semántica en ejecución
 - **Evidencia:**
-  - `CANONICAL_ROTA_PAIRS` solo se lee en `validate_topology_axioms` ([axioms.py:42-58](../../../src/sfa/atziluth/axioms.py#L42-L58)).
+  - `CANONICAL_ROTA_PAIRS` solo se lee en `validate_topology_axioms` ([axioms.py:38-59](../../../src/sfa/atziluth/axioms.py#L38-L59)).
   - El motor nunca lee `path_id`, `origin` ni `target` de `RotaPath`: `grep` sobre `src` y `examples` no encuentra usos.
   - Los «nodos» son 9 *callbacks* opcionales encadenados en orden fijo ([engine.py:314-328](../../../src/sfa/yetzirah/engine.py#L314-L328)); Jésed y Guevurá son obligatorios.
   - La validación comprueba constantes contra otras constantes.
@@ -235,6 +565,32 @@ Formato de cada punto: **Evidencia** · **Daño** (hoy o camino abierto) · **Se
 - **Remedio (elegir uno; decisión del usuario):**
   - **(a) Documentación:** presentar la topología como **vocabulario y mapa conceptual**, y el motor como un pipeline lineal de 9 etapas con OCC.
   - **(b) Código:** que cada `RotaPath` registrado se compruebe contra `CANONICAL_ROTA_PAIRS` (origen y destino existentes como arista) y que las etapas solo puedan conectarse por aristas declaradas. Añadir la comprobación de aristas distintas (`len({frozenset((a, b)) for _, a, b in pairs}) == 11`).
+- **Ampliación:**
+  1. **Challenge.** Se midió, sobre el fuente, qué flujos de datos ejecuta realmente el motor:
+     - Keter → Jojmá → Biná: [engine.py:315-317](../../../src/sfa/yetzirah/engine.py#L315-L317).
+     - Biná → Jésed (el intent) y **Tiféret → Jésed** (el `base_state`): [engine.py:341-344](../../../src/sfa/yetzirah/engine.py#L341-L344).
+     - Jésed → Guevurá y Tiféret → Guevurá: [engine.py:348](../../../src/sfa/yetzirah/engine.py#L348).
+     - Guevurá → Tiféret: [:399](../../../src/sfa/yetzirah/engine.py#L399).
+     - Tiféret → Nétsaj: [:321](../../../src/sfa/yetzirah/engine.py#L321).
+     - Tiféret → Yesod: [:323](../../../src/sfa/yetzirah/engine.py#L323).
+     - Tiféret ↔ Hod: [:397](../../../src/sfa/yetzirah/engine.py#L397), [:492-500](../../../src/sfa/yetzirah/engine.py#L492-L500).
+     - Hod → Yesod en `undo`: [:502-506](../../../src/sfa/yetzirah/engine.py#L502-L506).
+     - Yesod → Maljut: [:328](../../../src/sfa/yetzirah/engine.py#L328).
+
+     Comparado con `CANONICAL_ROTA_PAIRS`: el flujo **Tiféret → Jésed** no es un par canónico, y el par 4 (**Biná–Guevurá**) no tiene ningún flujo. El grafo y el motor coinciden en 10 de 11 aristas, pero no son el mismo objeto.
+  2. **Verificación.**
+     - La opción (b) exige cambiar el grafo canónico: sustituir Biná–Guevurá por Tiféret–Jésed. Esa decisión toca el canon del modelo y es del usuario.
+     - La comprobación de aristas distintas es independiente de esa decisión y se hace en cualquier caso.
+     - `BLOQUEO:` elegir entre (a) **documentar la topología como mapa conceptual** y (b) **convertirla en contrato verificado**: sustituir el par 4 por Tiféret–Jésed y añadir un test que instrumente las 9 etapas del motor y compare los flujos observados con `CANONICAL_ROTA_PAIRS`. Recomendación: **(a)**, porque conserva el canon y cuenta exactamente lo que el código hace. Se resuelve con la decisión del usuario.
+  3. **Implementación.**
+     - En cualquier caso: en `validate_topology_axioms` ([axioms.py:38-59](../../../src/sfa/atziluth/axioms.py#L38-L59)), tras el bucle, se añadirá `if len({frozenset((o, d)) for _, o, d in CANONICAL_ROTA_PAIRS}) != ROTA_INVERSE_PAIRS: return False`.
+     - Si (a): solo cambios de documentación (apartado 5).
+     - Si (b): se reemplaza `(4, BINA, GUEVURA)` por `(4, TIFERET, JESED)`, y se crea `test_p16_engine_dataflow_matches_canonical_pairs`, que registra con *hooks* el orden de llamadas de un `dispatch` + `undo` y compara el conjunto de flujos observados con el de pares canónicos.
+  4. **Tests.**
+     - Nuevo `test_p16_duplicate_edge_fails_topology_validation` (sonda P12, con `monkeypatch` de `CANONICAL_ROTA_PAIRS`) → `False`.
+     - **Aceptación:** ese test pasa. Si se elige (b), también `test_p16_engine_dataflow_matches_canonical_pairs`.
+  5. **Documentación** (opción a). README (sección «Flow Topology» y garantía 2), `claude.md` (§1, invariante 2) y whitepaper (párrafos 3 y 6): «The 10 nodes name the stages of `SephiroticEngine`'s pipeline. The 11 canonical pairs (11 undirected edges, i.e. 22 directed arcs) form the conceptual flow map, validated structurally by `validate_topology_axioms()`: contiguous indices 0..9, distinct edges and BFS connectivity. The engine runs a fixed pipeline of optional stage hooks; the topology documents that flow without constraining execution.»
+  - **Cierre.** Los flujos se verificaron sobre `engine.py` línea a línea. Apareció la discrepancia concreta (Tiféret→Jésed frente a Biná–Guevurá) que da contenido a la decisión. Queda abierto el `BLOQUEO` sobre (a)/(b).
 - **Estado:** BLOQUEO: la elección entre (a) y (b) es del usuario. Lo resuelve decidir si la topología es contrato de ejecución o metáfora.
 
 #### 17. «Left-inverse and idempotency» sobre muestras no es una prueba, y lo que se llama idempotencia no lo es
@@ -246,7 +602,18 @@ Formato de cada punto: **Evidencia** · **Daño** (hoy o camino abierto) · **Se
 - **Sesgo:** optimista, solo en la redacción.
 - **Falsación:** —
 - **Remedio (documentación):** escribir «inverso por la izquierda verificado en tiempo de ejecución para cada snapshot almacenado, y por muestreo con `verify_rota_laws`». Quitar «idempotency». Añadir un test de `verify_rota_laws` con un codec que falle.
-- **Estado:** PENDIENTE
+- **Ampliación:**
+  1. **Challenge.**
+     - La segunda conjunción, `f(b(f(x))) == f(x)`, no es redundante en la práctica: detecta un `forward` no determinista en la muestra (por ejemplo, uno que incluya un contador o una marca de tiempo).
+     - Su nombre correcto es «estabilidad de `forward`». El código se queda como está; cambian el nombre y la documentación.
+  2. **Verificación.** Sin bloqueos.
+  3. **Implementación.** Docstring de `verify_rota_roundtrip` ([contracts.py:23](../../../src/sfa/briah/contracts.py#L23)): «Checks `backward(forward(x)) == x` (left inverse) and `forward(backward(forward(x))) == forward(x)` (forward stability) for one sample.»
+  4. **Tests.**
+     - Nuevo `test_p17_verify_rota_laws_detects_broken_and_unstable_codecs`: un codec con `backward` desplazado en uno → `False`; un codec cuyo `forward` añade un contador → `False`; un codec correcto → `True`.
+     - **Aceptación:** ese test pasa.
+  5. **Documentación.** README (garantía 2), `claude.md` (Layer 2) y whitepaper (párrafo 7): «… algebraic verifiers `verify_rota_roundtrip` / `verify_rota_laws` (left inverse and forward stability over sample sets). At runtime (`verify_rota=True`) every Hod snapshot is checked to decode back to the exact state before any side effect runs.» La palabra «idempotency» sale de los tres documentos.
+  - **Cierre.** Verificado en `contracts.py:23-26`. Se matizó el esqueleto: la segunda conjunción tiene valor y se conserva. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 ### Documentación y entorno
 
@@ -261,16 +628,64 @@ Formato de cada punto: **Evidencia** · **Daño** (hoy o camino abierto) · **Se
 - **Daño:** **hoy**. El primer ejemplo que copia un lector falla.
 - **Sesgo:** optimista.
 - **Falsación:** `ast.parse` del bloque sin error.
-- **Remedio (documentación):** corregir los dos `\n`, escapar los `\|`, poner «7 test files, 50 tests» y la cifra de LOC medida, y quitar «in CI» del whitepaper (o restaurar un CI local o un hook pre-commit).
-- **Estado:** PENDIENTE
+- **Remedio (documentación):** corregir los dos `\n`, escapar los `\|`, retirar los recuentos volátiles (LOC, ficheros, tests) y describir el gate por su comando.
+- **Ampliación:**
+  1. **Challenge.**
+     - La raíz de los bloques rotos es que un `\n` escapado se convirtió en un salto de línea real. El `PKG-INFO` generado a partir de una versión anterior del README conserva `JSON_PAYLOAD\n` intacto (`src/sephirotic_flow_architecture.egg-info/PKG-INFO:35`).
+     - Actualizar los recuentos (LOC, ficheros, tests) solo los vuelve a dejar desfasados en el siguiente cambio. La documentación los sustituye por el comando que verifica.
+     - El whitepaper tiene 41 párrafos y cada uno es un único `<w:t>` (medido), así que se puede editar quirúrgicamente sustituyendo el texto exacto de cada párrafo en `word/document.xml`.
+     - Durante el challenge apareció otra discrepancia del whitepaper: el párrafo 27 nombra `_read_last_lsn_from_tail()`, que no existe; el método es `_read_tail_state()` ([sinks.py:148](../../../src/sfa/assiah/sinks.py#L148)).
+  2. **Verificación.**
+     - Reescribir el ZIP copiando byte a byte todas las demás entradas preserva estilos y metadatos.
+     - Sin bloqueos.
+  3. **Implementación.**
+     - README:
+       - Línea 21: `` `LSN|CRC32|CHAIN_HASH|JSON_PAYLOAD\n` `` en una sola línea.
+       - Líneas 124-125: `"import math\nprint(math.gcd(48, 18))"`.
+       - Línea 140: `` `LSN\|CRC32\|SHA256_CHAIN\|JSON` ``.
+       - Línea 9: se retira «(~2,650 LOC across `src/` on the Python standard library)».
+       - Árbol de estructura: `tests/ # Test & red-team audit suite` y nueva línea `docs/audits/ # Dated audit reports and reproducible probes`.
+       - Bloque de verificación: «Strict static type checking, lint and full test suite» con el comando del punto 19.
+     - Whitepaper: un script de un solo uso (que no se commitea) abre el `.docx` con `zipfile`, sustituye en `word/document.xml` el texto exacto de los párrafos que indican los puntos 1-6, 9-12, 14-17 y este mismo, y copia el resto de entradas sin cambios.
+     - Párrafo 5: «Compliance is enforced by the test suite via AST import inspection (`tests/test_architecture.py`).»
+     - Párrafo 27: `_read_tail_state()`.
+  4. **Tests.**
+     - **Aceptación:**
+       - `python -c "import re,ast;[ast.parse(b) for b in re.findall(r'\`\`\`python\n(.*?)\`\`\`', open('README.md').read(), re.S)]"` termina sin error.
+       - `grep -cE "37 files|2,650 LOC" README.md` → `0`.
+       - Al extraer el texto del `.docx`, no contiene `enforced automatically in CI`, `_read_last_lsn_from_tail`, `purged sys.modules`, `2PC` ni `idempotency`.
+  5. **Documentación.** Es el propio punto. Los textos de cada párrafo del whitepaper son los de los puntos 1-6, 9-12 y 14-17. El texto del párrafo 23 lo fija la ejecución del benchmark del punto 15.
+  - **Cierre.** Verificado con `ast.parse`, el `PKG-INFO` y el volcado de los 41 párrafos del `.docx`. Se cayó la idea de actualizar las cifras (se retiran). Apareció `_read_last_lsn_from_tail`. Para el párrafo 23 queda pendiente la cifra que mida el punto 15 (dependencia, no bloqueo).
+- **Estado:** AMPLIADO
 
 #### 19. Ruff está declarado como dependencia de desarrollo, pero el código no lo pasa
 - **Evidencia:** `pyproject.toml` incluye `ruff>=0.5` y no tiene `[tool.ruff]`. `ruff check .` da 46 errores y `--isolated` da 39: 20 `I001` de orden de imports, `UP046/047` y dos `S110`/`BLE001` (`except Exception: pass` en [engine.py:48-54](../../../src/sfa/yetzirah/engine.py#L48-L54)). `claude.md` §3.4 no incluye ruff en el gate.
 - **Daño:** solo un camino abierto, y de higiene.
 - **Sesgo:** neutro.
 - **Falsación:** `ruff check .` limpio.
-- **Remedio:** o se añade ruff al gate y se corrige (28 se arreglan con `--fix`), o se quita de `dev`.
-- **Estado:** PENDIENTE
+- **Remedio:** fijar en `pyproject.toml` el conjunto de reglas de errores reales y añadir ruff al gate.
+- **Ampliación:**
+  1. **Challenge.**
+     - Con el conjunto por defecto de ruff 0.17 salen 39 avisos, 24 de ellos de orden de imports (`I001`): es estilo.
+     - Con las reglas de errores (`E4`, `E7`, `E9`, `F`), `src` solo da 3: `F401` (`os` sin usar, [engine.py:6](../../../src/sfa/yetzirah/engine.py#L6), que deja de serlo con el punto 14) y `E741` en los `TypeVar` `I`/`O` ([contracts.py:8-9](../../../src/sfa/briah/contracts.py#L8-L9), [engine.py:30](../../../src/sfa/yetzirah/engine.py#L30)). Son nombres genéricos convencionales, y renombrarlos tocaría tipos públicos.
+     - Se descarta tanto quitar ruff (perder `F` es perder detección real) como adoptar el conjunto por defecto (cambiar todos los ficheros por estilo).
+     - Las sondas de `docs/audits` son evidencia literal y quedan excluidas.
+  2. **Verificación.** Sin bloqueos. **Dependencia:** se implementa después del punto 14.
+  3. **Implementación.** En `pyproject.toml`:
+     ```toml
+     [tool.ruff]
+     extend-exclude = ["docs"]
+
+     [tool.ruff.lint]
+     select = ["E4", "E7", "E9", "F"]
+     ignore = ["E741"]
+     ```
+     El gate de `claude.md` (§3.4) y el README pasan a: `mypy src tests examples benchmarks && ruff check . && pytest -v`.
+  4. **Tests.**
+     - **Aceptación:** `ruff check .` → `All checks passed!` (después del punto 14).
+  5. **Documentación.** `claude.md` §3.4 y el bloque de verificación del README, con el comando del apartado 3.
+  - **Cierre.** Verificado con `ruff check --isolated --select E4,E7,E9,F`. Se cayeron las dos alternativas del esqueleto. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 #### 20. Los 37 commits están firmados con un email distinto al de la regla 7
 - **Evidencia:** `git log --format='%ae %ce'` → 37 × `ealcober@ealcober.com`. La configuración local actual ya es la correcta.
@@ -278,7 +693,35 @@ Formato de cada punto: **Evidencia** · **Daño** (hoy o camino abierto) · **Se
 - **Sesgo:** neutro.
 - **Falsación:** —
 - **Remedio:** ninguno por cuenta propia, porque reescribir historial publicado está vetado (regla 16).
+- **Ampliación:**
+  1. **Challenge.** No afecta al comportamiento del código. Los commits nuevos ya salen con el email correcto (`git config user.email` → `ealcober85@gmail.com`, y el último commit muestra `%ae %ce` correctos).
+  2. **Verificación.** `BLOQUEO:` reescribir 37 commits publicados es irreversible para quien ya los tenga clonados. Se resuelve con la decisión del usuario: dejarlos como están (recomendado, porque no hay Vercel en este repositorio) o reescribirlos con `git filter-repo` y un push forzado hecho por el propio usuario.
+  3. **Implementación.** Ninguna sin decisión.
+  4. **Tests.** **Aceptación** (para los commits del plan): `git log -1 --format='%ae %ce'` → `ealcober85@gmail.com ealcober85@gmail.com`.
+  5. **Documentación.** Ninguna.
+  - **Cierre.** Verificado con `git log`. Sigue abierto el `BLOQUEO`.
 - **Estado:** BLOQUEO: decisión del usuario entre dejar el historial como está o reescribirlo.
+
+### Puntos abiertos durante el challenge
+
+#### 21. `recover_batches` deja desfasado el hash de cola y el siguiente append rompe la cadena
+- **Evidencia:** [sinks.py:284-289](../../../src/sfa/assiah/sinks.py#L284-L289) actualiza `_lsn` y `_known_stat`, pero no `_last_hash`. Sonda C1: A escribe `a1`, B escribe `b1`, A hace `recover_batches()` y luego `materialize_batch(["a2"])`; al reabrir, el resultado es `['a1', 'b1']`, y `a2` se ha perdido (truncado por el punto 2).
+- **Daño:** **hoy**, en el escenario multi-escritor anunciado.
+- **Sesgo:** optimista: se pierde un LSN ya devuelto.
+- **Falsación:** que C1 recupere `a2`.
+- **Remedio (código):** `recover_batches` fija `_last_hash` desde el recorrido completo.
+- **Ampliación:**
+  1. **Challenge.**
+     - La raíz es la duplicación de recorridos que el punto 2 elimina: `_scan_valid_prefix` no devuelve el hash de cola y `recover_batches` no puede fijarlo.
+     - Con `_scan_locked` devolviendo `tail_hash`, el arreglo es una sola asignación.
+  2. **Verificación.** Sin bloqueos. **Dependencia:** forma parte de la implementación del punto 2.
+  3. **Implementación.** `recover_batches` hará `count, _, tail_hash, batches = self._scan_locked(collect=True)` y asignará `self._lsn = count`, `self._last_hash = tail_hash` y `self._refresh_stat_locked()`.
+  4. **Tests.**
+     - Nuevo `test_p21_recover_batches_keeps_chain_for_next_append`: el escenario C1 → `["a1", "b1", "a2"]`.
+     - **Aceptación:** ese test pasa.
+  5. **Documentación.** Ninguna: el README no menciona el detalle, y el comportamiento pasa a coincidir con lo documentado («multi-writer»).
+  - **Cierre.** Verificado con C1 y con [sinks.py:284-289](../../../src/sfa/assiah/sinks.py#L284-L289). No queda nada abierto.
+- **Estado:** AMPLIADO
 
 ---
 
@@ -291,11 +734,11 @@ Formato de cada punto: **Evidencia** · **Daño** (hoy o camino abierto) · **Se
 | Canonical 22-channel ROTA topology | Constante sin efecto en ejecución; acepta aristas duplicadas | 16 |
 | Runtime left-inverse en Hod | **Sí** (comprobado antes del append); pero se hace tras la I/O | 6, 17 |
 | Tamper-evident HMAC WAL | Forjable sin clave; truncación indetectable | 1, 4 |
-| O(1)-RAM recovery + truncation of torn tail | Trunca también lo válido; pierde frames de otro escritor | 2, 3 |
+| O(1)-RAM recovery + truncation of torn tail | Trunca también lo válido; pierde frames de otro escritor; `recover_batches` rompe la cadena | 2, 3, 21 |
 | Cross-platform (`msvcrt`) | CRLF invalida el log; sin pruebas en Windows | 5 |
 | IPC `SharedMemory` `create=False` | El consumidor destruye el segmento | 14 |
 | 5.47x–7.10x por Zero-GC | Efecto de mutar en sitio; una `list` es 3,2× más rápida | 15 |
-| SQL table allowlist | 5 vías de evasión, una ejecutada en SQLite | 10 |
+| SQL table allowlist | 7 vías de evasión, dos ejecutadas en SQLite | 10 |
 | AST allowlist acota DoS | Formateo con `%` y anchos no acotados | 11 |
 | Sandbox: purged `sys.modules`, RLIMIT AS/DATA/RSS | No hay purga; un solo límite de memoria; fallo silencioso | 12 |
 | Dependency Rule (capas hacia dentro) | **Cumple** (test AST) | — |
@@ -307,13 +750,26 @@ Formato de cada punto: **Evidencia** · **Daño** (hoy o camino abierto) · **Se
 
 ## 4. Orden de remediación recomendado
 
-1. **Seguridad e integridad (código):** puntos 1, 2, 3, 10 y 14. Son los que tienen daño hoy y sesgo optimista sobre datos o seguridad.
-2. **Atomicidad (código, con el test de P4/P5/P6 como regresión):** puntos 6 y 7.
-3. **Documentación que hoy miente:** puntos 12, 15, 17 y 18. Es barato, y deja de detener investigaciones.
+1. **Seguridad e integridad (código):** puntos 1, 2 + 21 (mismo recorrido `_scan_locked`), 3, 10 y 14. Son los que tienen daño hoy y sesgo optimista sobre datos o seguridad.
+2. **Atomicidad (código, con el test de P4/P5/P6 como regresión):** punto 7 y después el 6, que depende de que `abort_unmaterialized_commit` tome `_io_lock`.
+3. **Documentación que hoy miente:** puntos 12, 15, 17 y 18. El 18 cierra al final, porque recoge los textos de todos los demás y la cifra del benchmark del 15.
 4. **Decisión de diseño:** punto 16 (topología como contrato o como metáfora). Sin esa decisión, «patrón matemáticamente irrefutable» no puede afirmarse.
-5. **Resto:** puntos 4, 5, 8, 9, 11, 13 y 19.
+5. **Resto:** puntos 4, 5, 8, 9, 11 y 13, y el 19 después del 14.
+
+Orden de implementación sin conflictos: **1 → 2/21 → 3 → 4 → 5 → 7 → 6 → 8 → 9 → 10 → 11 → 12 → 13 → 14 → 15 → 17 → 19 → 16 (si se desbloquea) → 18**.
 
 Cada sonda de `01-sondas/probes.py` es el test de regresión natural de su punto: al arreglarlo, la `OBS` debe invertirse.
+
+---
+
+## 4-bis. Bloqueos abiertos tras la ampliación
+
+`challenge-implementar` no arranca sobre estos puntos mientras sigan abiertos. El resto (19 puntos en `AMPLIADO`) puede implementarse.
+
+| Punto | Qué falta | Qué lo resuelve |
+| :-- | :-- | :-- |
+| 16 | Decidir si la topología es mapa conceptual (a) o contrato verificado (b), lo que implica cambiar el par 4 Biná–Guevurá por Tiféret–Jésed | Decisión del usuario. Recomendación: (a) |
+| 20 | Decidir si se reescribe el email de autor de 37 commits publicados | Decisión del usuario. Recomendación: no reescribir |
 
 ---
 
@@ -321,10 +777,15 @@ Cada sonda de `01-sondas/probes.py` es el test de regresión natural de su punto
 
 - Que el modelo `gpt-6.1-sol` y el parámetro `reasoning.effort` con los valores `xhigh`/`max` existan en la Responses API de OpenAI. No se llamó a la API, y los tests usan un `http_post` simulado.
 - El comportamiento real en Windows de `msvcrt.locking` y del modo texto: solo se simuló CRLF (P11).
-- Que PostgreSQL acepte literalmente `WITH x AS (TABLE secrets)` y que MySQL procese `#…⏎` como en P9. Se verificó solo la vía SQLite (P9b); las otras se basan en la gramática documentada de cada motor.
-- El contenido completo del whitepaper (999 palabras): solo se cotejaron las cifras y garantías citadas en el punto 18.
+- Que PostgreSQL acepte literalmente `WITH x AS (TABLE secrets)`, y que MySQL procese `#…⏎` como en P9 y `--1` como `- -1` como en C2. Solo se ejecutaron las vías de SQLite (P9b y C2b); las demás se basan en la gramática documentada de cada motor.
+- Que el modo binario del punto 5 resuelva el CRLF en Windows. Es correcto por la semántica de Python, pero no se ha ejecutado en Windows.
+- El whitepaper (999 palabras, 41 párrafos) se volcó entero. Se cotejaron las garantías y los nombres que citan los puntos 1-18; las referencias bibliográficas no se cotejaron, porque el documento no tiene.
 
 ## 6. Afirmaciones que se cayeron durante la auditoría
 
 - **«La recursión por alias (`h = f; def f(): h()`) elude el grafo de llamadas del guard AST».** Falsa: cualquier llamada a un nombre que no sea un builtin, un símbolo importado o una función definida da `FORBIDDEN_CALL` ([guardrails.py:745-752](../../../src/sfa_ai/guardrails.py#L745-L752)). Lección: antes de buscar huecos en un análisis derivado, revisar la lista blanca de llamadas, que actúa antes.
 - **«La suite podría fallar en 3.12, porque solo había evidencia en 3.14».** Falsa: 50/50 en 3.12. Lección: había un intérprete local disponible; se mide en vez de suponer.
+- **Cuatro referencias `fichero:línea` del esqueleto** (`axioms.py:42-58`, `reconciler.py:347`, `sandbox.py:104` y `sandbox.py:128-131`) se tomaron de un `cat -n` de varios ficheros concatenados, así que la numeración era acumulada. Se corrigieron a 38-59, 201, 25 y 49-52. Lección: cada referencia sale de una lectura o un `grep -n` del fichero suelto.
+- **«`strftime` con un ancho enorme reserva memoria»** (hipótesis del challenge del punto 11). Falsa: C3 devuelve `""`. Lección: un vector de DoS se mide en el intérprete antes de añadir una regla.
+- **Remedios del esqueleto que el challenge sustituyó por otros más simples:** cuarentena del WAL (punto 2) → excepción; `allow_legacy` (1) → borrar la rama; *hook* `on_abort` (6) → compensación en el envoltorio de `external_materialize`; implementar la purga de `sys.modules` (12) → retirar la afirmación; estado de tres valores (13) → `False`; volver a validar tras `on_commit` (8) → contrato documentado; quitar ruff o adoptar sus reglas por defecto (19) → reglas de errores. Lección: el primer remedio que cierra un defecto rara vez es el mínimo; se busca la raíz antes de añadir API.
+- **Pérdida de ficheros de evidencia.** El scratchpad de la sesión se vació entre turnos y se perdieron `challenge.py`, `ipc_fix.py` y su salida. Se rehicieron en `01-sondas/` y se volvieron a ejecutar; los resultados reproducen las observaciones (C5 da 1,73 µs, frente a 1,67 en la primera ejecución). No se afirma que los ficheros sean idénticos a los perdidos. `ipc_fix.py` prueba ahora `"/" + s.name`, que es la forma exacta que se implementará. Lección: la evidencia va al repositorio en el momento de generarse.
