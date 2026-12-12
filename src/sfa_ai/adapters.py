@@ -131,7 +131,7 @@ class OpenAICompatiblePlanner:
                     "format": {
                         "type": "json_schema",
                         "name": "sfa_agent_plan",
-                        "strict": True,
+                        "strict": False,
                         "schema": {
                             "type": "object",
                             "additionalProperties": False,

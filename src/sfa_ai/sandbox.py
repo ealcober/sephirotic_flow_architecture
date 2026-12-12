@@ -63,7 +63,7 @@ class SubprocessPythonSandbox:
             "    return ri(n, g, l, f, lv)\n"
             "sb = {k: getattr(builtins, k) for k in an if hasattr(builtins, k)}\n"
             "sb['__import__'] = si\n"
-            "exec(compile(sys.stdin.read(), '<sfa>', 'exec'), {'__builtins__': sb}, {})\n"
+            "exec(compile(sys.stdin.read(), '<sfa>', 'exec'), {'__builtins__': sb})\n"
         )
         try:
             proc = subprocess.run([sys.executable, "-I", "-S", "-c", runner], input=code, capture_output=True, text=True, timeout=self._timeout, env={})

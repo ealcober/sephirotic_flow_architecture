@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from typing import Protocol
 from sfa.briah.contracts import ValidationResult
 from sfa_ai.models import AgentPlan, AgentState
@@ -824,6 +825,18 @@ class AstCodeSafetyGuard:
         return violations
 
 
+@dataclass(slots=True)
+class _FromScope:
+    in_from: bool = False
+    expect_table: bool = False
+    from_allowed: bool = True
+    in_with: bool = False
+    expect_cte_name: bool = False
+    pending_cte: str | None = None
+    closing_cte: str | None = None
+    active_ctes: set[str] = field(default_factory=set)
+
+
 class SqlReadOnlyGuard:
     """Exige consultas SQL SELECT/WITH no recursivas con extraccion de subconsultas, dialecto configurable y cota de joins.
 
@@ -834,9 +847,15 @@ class SqlReadOnlyGuard:
     DOLLAR_QUOTE_PATTERN = re.compile(r"\$\$|\$[A-Za-z_][A-Za-z0-9_]*\$")
     # Keywords that are always forbidden anywhere outside string/identifier quotes
     ALWAYS_FORBIDDEN_KEYWORDS = re.compile(
-        r"\b(TABLE|DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|ATTACH|DETACH|PRAGMA|COPY|INTO|RECURSIVE|UNION|INTERSECT|EXCEPT|PG_SHADOW|PG_AUTHID|PG_ROLES|PG_USER|PG_HBA_FILE_RULES|PG_FILE_SETTINGS|PG_SETTINGS|SQLITE_MASTER|SQLITE_SCHEMA|SQLITE_TEMP_MASTER|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_\w+|PG_STAT_\w+|PG_ADVISORY_\w+|PG_TRY_ADVISORY_\w+|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_RELOAD_CONF|PG_ROTATE_LOGFILE|PG_CREATE_RESTORE_POINT|PG_SWITCH_WAL|PG_START_BACKUP|PG_STOP_BACKUP|PG_SLEEP|SLEEP|BENCHMARK|RANDOMBLOB|ZEROBLOB|GENERATE_SERIES|REPEAT|LPAD|RPAD|DBMS_LOCK|LOAD_EXTENSION|DBLINK|DBLINK_\w+|LO_IMPORT|LO_EXPORT|LO_UNLINK|LO_GET|LO_PUT|LO_FROM_BYTEA|LOAD_FILE|QUERY_TO_XML|XMLTABLE|FOR\s+UPDATE|FOR\s+SHARE)\b",
+        r"\b(TABLE|DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|ATTACH|DETACH|PRAGMA|COPY|INTO|RECURSIVE|UNION|INTERSECT|EXCEPT|FOR\s+UPDATE|FOR\s+SHARE)\b",
         re.IGNORECASE,
     )
+    # System catalogs and dangerous engine functions/procedures forbidden even when quoted
+    FORBIDDEN_IDENTIFIERS = re.compile(
+        r"\b(PG_SHADOW|PG_AUTHID|PG_ROLES|PG_USER|PG_HBA_FILE_RULES|PG_FILE_SETTINGS|PG_SETTINGS|SQLITE_MASTER|SQLITE_SCHEMA|SQLITE_TEMP_MASTER|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_\w+|PG_STAT_\w+|PG_ADVISORY_\w+|PG_TRY_ADVISORY_\w+|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_RELOAD_CONF|PG_ROTATE_LOGFILE|PG_CREATE_RESTORE_POINT|PG_SWITCH_WAL|PG_START_BACKUP|PG_STOP_BACKUP|PG_SLEEP|SLEEP|BENCHMARK|RANDOMBLOB|ZEROBLOB|GENERATE_SERIES|REPEAT|LPAD|RPAD|DBMS_LOCK|LOAD_EXTENSION|DBLINK|DBLINK_\w+|LO_IMPORT|LO_EXPORT|LO_UNLINK|LO_GET|LO_PUT|LO_FROM_BYTEA|LOAD_FILE|QUERY_TO_XML|XMLTABLE)\b",
+        re.IGNORECASE,
+    )
+    QUALIFIED_DOT_PATTERN = re.compile(r"(?<=[A-Za-z0-9_$])\s*\.\s*(?=[A-Za-z_])")
     # Statement-level keywords that can legitimately be unquoted column names (e.g. SELECT set, call FROM t)
     STATEMENT_START_FORBIDDEN = re.compile(
         r"^\s*(EXPLAIN|ANALYZE|SET|CALL|DO|LOAD|HANDLER|LOCK|UNLOCK|VACUUM|REINDEX|CLUSTER|REFRESH)\b",
@@ -846,10 +865,7 @@ class SqlReadOnlyGuard:
         r"\b(SET_CONFIG)\s*\(",
         re.IGNORECASE,
     )
-    CTE_NAME_PATTERN = re.compile(
-        r"(?:\bWITH|,)\s*([A-Za-z_][A-Za-z0-9_]*)\s+AS\s*\(",
-        re.IGNORECASE,
-    )
+    # El ambito lexico de CTEs se rastrea por nivel de parentesis en _extract_referenced_tables.
     # Maquina de estados de la clausula FROM: tokens tras el lexer (literales -> '', ids sin comillas).
     TOKEN_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_.$]*|''|[(),;]|\S")
     FROM_MODIFIERS = frozenset(
@@ -1011,39 +1027,68 @@ class SqlReadOnlyGuard:
         return "".join(keyword_scan_out).strip(), "".join(table_scan_out).strip(), None
 
     @classmethod
-    def _extract_referenced_tables(cls, unquoted_sql: str) -> list[str]:
-        """Tablas en posicion de from-item: FROM, *JOIN, comas de FROM y joins entre parentesis.
-
-        Pila por nivel de parentesis: [en_clausula_from, se_espera_tabla, from_permitido].
-        """
-        cte_names = {m.lower() for m in cls.CTE_NAME_PATTERN.findall(unquoted_sql)}
+    def _extract_referenced_tables(cls, unquoted_sql: str) -> tuple[list[str], int]:
+        """Extrae (tablas_base, total_relaciones_from_join) con ambito lexico de CTE por parentesis."""
         tables: list[str] = []
-        stack: list[list[bool]] = [[False, False, True]]
+        relation_count = 0
+        stack: list[_FromScope] = [_FromScope()]
         prev = ""
         for tok in cls.TOKEN_PATTERN.findall(unquoted_sql):
             frame = stack[-1]
             low = tok.lower()
             if tok == "(":
-                stack.append([frame[1], frame[1], prev not in cls.FROM_ARG_FUNCTIONS])
-                frame[1] = False
+                is_cte_body = frame.pending_cte is not None and prev in {"as", "materialized"}
+                closing = frame.pending_cte if is_cte_body else None
+                if is_cte_body:
+                    frame.pending_cte = None
+                stack.append(
+                    _FromScope(
+                        in_from=frame.expect_table,
+                        expect_table=frame.expect_table,
+                        from_allowed=(prev not in cls.FROM_ARG_FUNCTIONS),
+                        closing_cte=closing,
+                        active_ctes=set(frame.active_ctes),
+                    )
+                )
+                frame.expect_table = False
             elif tok == ")":
                 if len(stack) > 1:
-                    stack.pop()
+                    closed = stack.pop()
+                    if closed.closing_cte is not None:
+                        stack[-1].active_ctes.add(closed.closing_cte)
             elif tok == ",":
-                frame[1] = frame[0]
-            elif (low == "from" or low.endswith("join")) and frame[2]:
-                frame[0] = frame[1] = True
+                if frame.in_with and frame.pending_cte is None:
+                    frame.expect_cte_name = True
+                else:
+                    frame.expect_table = frame.in_from
+            elif low == "with" and prev in {"", "("}:
+                frame.in_with = True
+                frame.expect_cte_name = True
+                frame.in_from = False
+                frame.expect_table = False
+            elif frame.expect_cte_name and re.match(r"^[A-Za-z_]", tok):
+                frame.pending_cte = low
+                frame.expect_cte_name = False
+            elif (low == "from" or low.endswith("join")) and frame.from_allowed:
+                frame.in_from = True
+                frame.expect_table = True
             elif low in cls.FROM_MODIFIERS:
                 if low in {"on", "using"}:
-                    frame[1] = False
+                    frame.expect_table = False
             elif low in cls.CLAUSE_BREAKERS:
-                frame[0] = frame[1] = False
-            elif frame[1] and re.match(r"^[A-Za-z_]", tok):
-                if "." in tok or low not in cte_names:
+                if low == "select":
+                    frame.in_with = False
+                    frame.expect_cte_name = False
+                    frame.pending_cte = None
+                frame.in_from = False
+                frame.expect_table = False
+            elif frame.expect_table and re.match(r"^[A-Za-z_]", tok):
+                relation_count += 1
+                if "." in tok or low not in frame.active_ctes:
                     tables.append(tok)
-                frame[1] = False
+                frame.expect_table = False
             prev = low
-        return tables
+        return tables, relation_count
 
     def check_plan(self, plan: AgentPlan) -> list[str]:
         errors: list[str] = []
@@ -1062,9 +1107,10 @@ class SqlReadOnlyGuard:
                 continue
 
             without_trailing = scrubbed[:-1].strip() if scrubbed.endswith(";") else scrubbed
-            unquoted_clean = (
+            unquoted_trimmed = (
                 unquoted_sql[:-1].strip() if unquoted_sql.endswith(";") else unquoted_sql
             )
+            unquoted_clean = self.QUALIFIED_DOT_PATTERN.sub(".", unquoted_trimmed)
             if ";" in without_trailing:
                 errors.append(f"STEP[{idx}] FORBIDDEN_MULTI_STATEMENT_SQL")
                 continue
@@ -1076,7 +1122,7 @@ class SqlReadOnlyGuard:
                 )
                 continue
 
-            fn_match = self.FORBIDDEN_FUNC_CALLS.search(without_trailing)
+            fn_match = self.FORBIDDEN_FUNC_CALLS.search(unquoted_clean)
             if fn_match:
                 errors.append(
                     f"STEP[{idx}] FORBIDDEN_SQL_OP: '{fn_match.group(1).upper()}'"
@@ -1090,6 +1136,13 @@ class SqlReadOnlyGuard:
                 )
                 continue
 
+            ident_match = self.FORBIDDEN_IDENTIFIERS.search(unquoted_clean)
+            if ident_match:
+                errors.append(
+                    f"STEP[{idx}] FORBIDDEN_SQL_OP: '{ident_match.group(1).upper()}'"
+                )
+                continue
+
             if not self.ALLOWED_PREFIX.match(without_trailing):
                 first_token = without_trailing.split(None, 1)[0].upper()
                 errors.append(
@@ -1097,11 +1150,10 @@ class SqlReadOnlyGuard:
                 )
                 continue
 
-            cte_names = {m.lower() for m in self.CTE_NAME_PATTERN.findall(unquoted_clean)}
             fn_rejected = False
-            for fn_tok in self.FUNC_CALL_PATTERN.findall(without_trailing):
+            for fn_tok in self.FUNC_CALL_PATTERN.findall(unquoted_clean):
                 base_fn = fn_tok.split(".")[-1].lower()
-                if base_fn in self.NON_FUNCTION_PARENS or base_fn in cte_names:
+                if base_fn in self.NON_FUNCTION_PARENS:
                     continue
                 if base_fn not in self._allowed_functions:
                     errors.append(f"STEP[{idx}] FORBIDDEN_SQL_OP: '{fn_tok.upper()}' (function not in allowlist)")
@@ -1110,10 +1162,10 @@ class SqlReadOnlyGuard:
             if fn_rejected:
                 continue
 
-            referenced = self._extract_referenced_tables(unquoted_clean)
-            if len(referenced) > self._max_tables:
+            referenced, relation_count = self._extract_referenced_tables(unquoted_clean)
+            if relation_count > self._max_tables:
                 errors.append(
-                    f"STEP[{idx}] FORBIDDEN_EXCESSIVE_TABLE_JOINS: {len(referenced)} > {self._max_tables}"
+                    f"STEP[{idx}] FORBIDDEN_EXCESSIVE_TABLE_JOINS: {relation_count} > {self._max_tables}"
                 )
                 continue
 
