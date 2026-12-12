@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import statistics
 import tracemalloc
 from dataclasses import dataclass
 from time import perf_counter
@@ -24,6 +25,8 @@ class BenchmarkReport:
     iterations: int
     zgc_ticks_per_sec: float
     heap_ticks_per_sec: float
+    list_ticks_per_sec: float
+    repeats: int
     speedup_factor: float
     zgc_avg_us: float
     heap_avg_us: float
@@ -123,15 +126,43 @@ def _measure_heap(levels: int, iterations: int) -> tuple[float, float, float, in
     return ticks_per_sec, avg_us, p99_us, peak_bytes
 
 
-def run_benchmark(levels: int = 3, iterations: int = 5000) -> BenchmarkReport:
-    zgc_tps, zgc_avg, zgc_p99, zgc_net, zgc_peak = _measure_zgc(levels, iterations)
-    heap_tps, heap_avg, heap_p99, heap_mem = _measure_heap(levels, iterations)
+def _measure_mutable_list(levels: int, iterations: int) -> float:
+    """Linea base mutable en el heap del proceso: misma actualizacion en sitio sobre listas."""
+    slots: list[list[float]] = [[100.0, 0.25] for _ in range(levels * NODES_PER_TREE)]
+    for _ in range(50):
+        for sv in slots:
+            sv[0] += sv[1]
+    t_start = perf_counter()
+    for _ in range(iterations):
+        for sv in slots:
+            sv[0] += sv[1]
+    return iterations / (perf_counter() - t_start)
+
+
+def run_benchmark(levels: int = 3, iterations: int = 5000, repeats: int = 5) -> BenchmarkReport:
+    """Mediana de `repeats` ejecuciones por variante; bytes de heap: maximo observado."""
+    if repeats < 1:
+        raise ValueError("repeats debe ser mayor que cero.")
+    zgc_runs = [_measure_zgc(levels, iterations) for _ in range(repeats)]
+    heap_runs = [_measure_heap(levels, iterations) for _ in range(repeats)]
+    list_runs = [_measure_mutable_list(levels, iterations) for _ in range(repeats)]
+    zgc_tps = statistics.median(r[0] for r in zgc_runs)
+    zgc_avg = statistics.median(r[1] for r in zgc_runs)
+    zgc_p99 = statistics.median(r[2] for r in zgc_runs)
+    zgc_net = max(r[3] for r in zgc_runs)
+    zgc_peak = max(r[4] for r in zgc_runs)
+    heap_tps = statistics.median(r[0] for r in heap_runs)
+    heap_avg = statistics.median(r[1] for r in heap_runs)
+    heap_p99 = statistics.median(r[2] for r in heap_runs)
+    heap_mem = max(r[3] for r in heap_runs)
     return BenchmarkReport(
         levels=levels,
         total_nodes=levels * NODES_PER_TREE,
         iterations=iterations,
         zgc_ticks_per_sec=zgc_tps,
         heap_ticks_per_sec=heap_tps,
+        list_ticks_per_sec=statistics.median(list_runs),
+        repeats=repeats,
         speedup_factor=zgc_tps / heap_tps if heap_tps > 0 else 0.0,
         zgc_avg_us=zgc_avg,
         heap_avg_us=heap_avg,
@@ -147,10 +178,11 @@ def main() -> None:
     report = run_benchmark(levels=3, iterations=5000)
     print("=== SFA Zero-GC SharedMemory vs Python Heap Benchmark ===")
     print(f"Topologia fractal : {report.levels} niveles ({report.total_nodes} nodos Sefiroticos)")
-    print(f"Iteraciones       : {report.iterations} ticks")
+    print(f"Iteraciones       : {report.iterations} ticks (mediana de {report.repeats} ejecuciones)")
     print("-" * 58)
     print(f"Zero-GC Throughput: {report.zgc_ticks_per_sec:,.0f} ticks/s")
-    print(f"Heap Throughput   : {report.heap_ticks_per_sec:,.0f} ticks/s")
+    print(f"Heap Throughput   : {report.heap_ticks_per_sec:,.0f} ticks/s (dataclasses inmutables)")
+    print(f"List Throughput   : {report.list_ticks_per_sec:,.0f} ticks/s (listas mutables, un proceso)")
     print(f"Speedup Zero-GC   : {report.speedup_factor:.2f}x")
     print("-" * 58)
     print(f"Zero-GC Latencia  : avg={report.zgc_avg_us:.2f} us | p99={report.zgc_p99_us:.2f} us")

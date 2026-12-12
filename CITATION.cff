@@ -12,10 +12,10 @@ date-released: "2026-11-19"
 keywords:
   - software-architecture
   - deterministic-state-machine
-  - two-phase-commit
+  - write-ahead-commit
   - zero-gc
   - shared-memory
   - write-ahead-log
   - multi-agent-systems
   - ai-guardrails
-abstract: "Reference specification and zero-dependency Python 3.12+ implementation of the Sephirotic Flow Architecture (SFA v1.1.0 Institutional Edition): combining Clean Architecture inward dependencies, atomic two-phase commit (2PC) with versioned OCC, SHA-256/HMAC-SHA256 hash-chained Write-Ahead Logging with Group Commit, IPC-locked contiguous SharedMemory buffers, runtime-verified ROTA bidirectional projections, and allowlist-based AST/SQL guardrails with isolated RLIMIT subprocess execution."
+abstract: "Reference specification and zero-dependency Python 3.12+ implementation of the Sephirotic Flow Architecture (SFA v1.1.0 Institutional Edition): combining Clean Architecture inward dependencies, write-ahead commits in two phases with versioned OCC, SHA-256/HMAC-SHA256 hash-chained Write-Ahead Logging with Group Commit, IPC-locked contiguous SharedMemory buffers, runtime-verified ROTA bidirectional projections, and allowlist-based AST/SQL guardrails with isolated RLIMIT subprocess execution."

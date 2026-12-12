@@ -22,8 +22,11 @@ class SubprocessPythonSandbox:
         timeout_seconds: float = 2.0,
         max_memory_mb: int = 128,
         cpu_seconds: int = 2,
-        strict_rlimits: bool = False,
+        strict_rlimits: bool = True,
     ) -> None:
+        # Un limite no positivo no acota nada (en 3.12 setrlimit acepta un CPU negativo sin error).
+        if cpu_seconds < 1 or max_memory_mb < 1 or timeout_seconds <= 0:
+            raise ValueError("cpu_seconds y max_memory_mb deben ser >= 1 y timeout_seconds > 0.")
         self._guard = guard if guard is not None else AstCodeSafetyGuard()
         self._timeout = timeout_seconds
         self._max_memory_mb = max_memory_mb
@@ -50,7 +53,9 @@ class SubprocessPythonSandbox:
             "    if hasattr(resource, a):\n"
             "        try: resource.setrlimit(getattr(resource, a), (mem, mem)); mem_ok = True; break\n"
             "        except (ValueError, OSError): pass\n"
-            "if strict and (errs or not mem_ok): sys.exit(125)\n"
+            "if errs or not mem_ok:\n"
+            "    if strict: sys.exit(125)\n"
+            "    sys.stderr.write('SFA_RLIMIT_NOT_APPLIED: ' + '; '.join(errs or ['memory']) + '\\n')\n"
             f"am, an = frozenset({mods!r}), frozenset({bnames!r})\n"
             "ri = builtins.__import__\n"
             "def si(n, g=None, l=None, f=(), lv=0):\n"

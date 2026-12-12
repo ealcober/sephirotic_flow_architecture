@@ -173,7 +173,10 @@ class SwarmOrchestrator:
         max_observation_turns: int = 3,
         daat_context: dict[str, object] | None = None,
     ) -> tuple[bool, tuple[str, ...]]:
-        """Bucle ReAct acotado: cada paso aprobado en Guevura se ejecuta y su salida retroalimenta Jesed."""
+        """Bucle ReAct acotado: cada paso aprobado en Guevura se ejecuta y su salida retroalimenta Jesed.
+
+        Devuelve True solo cuando un paso unico marca `FINAL`; al agotar los turnos devuelve False.
+        """
         observations: list[str] = []
         for turn in range(1, max_observation_turns + 1):
             turn_goal = (
@@ -198,7 +201,7 @@ class SwarmOrchestrator:
             if len(plan.steps) == 1 and plan.steps[0].reasoning.startswith("FINAL"):
                 return True, tuple(observations)
 
-        return True, tuple(observations)
+        return False, tuple(observations)
 
     def rollback_plan(self, plan_id: str) -> bool:
         """Revierte un plan especifico por su plan_id unico sin afectar commits concurrentes."""

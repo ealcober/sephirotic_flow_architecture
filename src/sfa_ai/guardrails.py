@@ -214,6 +214,8 @@ class AstCodeSafetyGuard:
     MAX_REPEAT_FACTOR = 1_000
     MAX_IN_LOOP_REPEAT_FACTOR = 32
     MAX_LOOP_NESTING = 2
+    # Especificador printf: %[(clave)][flags][ancho][.precision]; ancho o precision acotan memoria.
+    PERCENT_SPEC_PATTERN = re.compile(r"%(?:\([^)]*\))?[-+ #0]*(\*|\d+)?(?:\.(\*|\d+))?")
 
     def __init__(
         self,
@@ -236,7 +238,10 @@ class AstCodeSafetyGuard:
         for idx, step in enumerate(plan.steps):
             if step.tool_name != self._tool:
                 continue
-            code = str(step.arguments.get("code", ""))
+            code = step.arguments.get("code")
+            if not isinstance(code, str):
+                errors.append(f"STEP[{idx}] MISSING_OR_NON_STRING_CODE")
+                continue
             errors.extend(self._inspect_ast(code, idx))
         return errors
 
@@ -666,6 +671,32 @@ class AstCodeSafetyGuard:
                                 f"STEP[{step_idx}] FORBIDDEN_EXCESSIVE_ALLOCATION: {operand.value}"
                             )
 
+            elif (
+                isinstance(node, ast.BinOp)
+                and isinstance(node.op, ast.Mod)
+                and self._is_sequence_expr(node.left, seq_vars)
+            ):
+                if isinstance(node.left, ast.Constant) and isinstance(node.left.value, str):
+                    for spec in self.PERCENT_SPEC_PATTERN.finditer(node.left.value):
+                        if any(
+                            g == "*" or (g is not None and int(g) > self.MAX_STRING_LITERAL_LEN)
+                            for g in spec.groups()
+                        ):
+                            violations.append(f"STEP[{step_idx}] FORBIDDEN_FORMAT_WIDTH")
+                else:
+                    violations.append(f"STEP[{step_idx}] FORBIDDEN_DYNAMIC_FORMAT_STRING")
+
+            elif isinstance(node, ast.FormattedValue) and node.format_spec is not None:
+                for sub in ast.walk(node.format_spec):
+                    if isinstance(sub, ast.FormattedValue):
+                        violations.append(f"STEP[{step_idx}] FORBIDDEN_DYNAMIC_FORMAT_SPEC")
+                    elif (
+                        isinstance(sub, ast.Constant)
+                        and isinstance(sub.value, str)
+                        and any(int(d) > self.MAX_STRING_LITERAL_LEN for d in re.findall(r"\d+", sub.value))
+                    ):
+                        violations.append(f"STEP[{step_idx}] FORBIDDEN_FORMAT_WIDTH")
+
             elif isinstance(node, ast.Import):
                 for alias in node.names:
                     root_mod = alias.name.split(".")[0]
@@ -794,13 +825,16 @@ class AstCodeSafetyGuard:
 
 
 class SqlReadOnlyGuard:
-    """Exige consultas SQL SELECT/WITH no recursivas con extraccion de subconsultas, dialecto configurable y cota de joins."""
+    """Exige consultas SQL SELECT/WITH no recursivas con extraccion de subconsultas, dialecto configurable y cota de joins.
+
+    Filtro lexico de defensa en profundidad; la solo-lectura la garantiza la base de datos.
+    """
 
     ALLOWED_PREFIX = re.compile(r"^\s*(SELECT|WITH)\b", re.IGNORECASE)
     DOLLAR_QUOTE_PATTERN = re.compile(r"\$\$|\$[A-Za-z_][A-Za-z0-9_]*\$")
     # Keywords that are always forbidden anywhere outside string/identifier quotes
     ALWAYS_FORBIDDEN_KEYWORDS = re.compile(
-        r"\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|ATTACH|DETACH|PRAGMA|COPY|INTO|RECURSIVE|UNION|INTERSECT|EXCEPT|PG_SHADOW|PG_AUTHID|PG_ROLES|PG_USER|PG_HBA_FILE_RULES|PG_FILE_SETTINGS|PG_SETTINGS|SQLITE_MASTER|SQLITE_SCHEMA|SQLITE_TEMP_MASTER|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_\w+|PG_STAT_\w+|PG_ADVISORY_\w+|PG_TRY_ADVISORY_\w+|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_RELOAD_CONF|PG_ROTATE_LOGFILE|PG_CREATE_RESTORE_POINT|PG_SWITCH_WAL|PG_START_BACKUP|PG_STOP_BACKUP|PG_SLEEP|SLEEP|BENCHMARK|RANDOMBLOB|ZEROBLOB|GENERATE_SERIES|REPEAT|LPAD|RPAD|DBMS_LOCK|LOAD_EXTENSION|DBLINK|DBLINK_\w+|LO_IMPORT|LO_EXPORT|LO_UNLINK|LO_GET|LO_PUT|LO_FROM_BYTEA|LOAD_FILE|QUERY_TO_XML|XMLTABLE|FOR\s+UPDATE|FOR\s+SHARE)\b",
+        r"\b(TABLE|DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|GRANT|REVOKE|MERGE|REPLACE|CREATE|EXEC|EXECUTE|ATTACH|DETACH|PRAGMA|COPY|INTO|RECURSIVE|UNION|INTERSECT|EXCEPT|PG_SHADOW|PG_AUTHID|PG_ROLES|PG_USER|PG_HBA_FILE_RULES|PG_FILE_SETTINGS|PG_SETTINGS|SQLITE_MASTER|SQLITE_SCHEMA|SQLITE_TEMP_MASTER|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_\w+|PG_STAT_\w+|PG_ADVISORY_\w+|PG_TRY_ADVISORY_\w+|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_RELOAD_CONF|PG_ROTATE_LOGFILE|PG_CREATE_RESTORE_POINT|PG_SWITCH_WAL|PG_START_BACKUP|PG_STOP_BACKUP|PG_SLEEP|SLEEP|BENCHMARK|RANDOMBLOB|ZEROBLOB|GENERATE_SERIES|REPEAT|LPAD|RPAD|DBMS_LOCK|LOAD_EXTENSION|DBLINK|DBLINK_\w+|LO_IMPORT|LO_EXPORT|LO_UNLINK|LO_GET|LO_PUT|LO_FROM_BYTEA|LOAD_FILE|QUERY_TO_XML|XMLTABLE|FOR\s+UPDATE|FOR\s+SHARE)\b",
         re.IGNORECASE,
     )
     # Statement-level keywords that can legitimately be unquoted column names (e.g. SELECT set, call FROM t)
@@ -816,36 +850,19 @@ class SqlReadOnlyGuard:
         r"(?:\bWITH|,)\s*([A-Za-z_][A-Za-z0-9_]*)\s+AS\s*\(",
         re.IGNORECASE,
     )
-    TABLE_CLAUSE_PATTERN = re.compile(
-        r"\b(?:FROM|JOIN)\s+(.*?)(?=\b(?:WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET|FETCH|WINDOW|JOIN|LEFT|RIGHT|INNER|OUTER|CROSS|FULL|ON|USING|UNION|INTERSECT|EXCEPT)\b|[;()]|$)",
-        re.IGNORECASE | re.DOTALL,
+    # Maquina de estados de la clausula FROM: tokens tras el lexer (literales -> '', ids sin comillas).
+    TOKEN_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_.$]*|''|[(),;]|\S")
+    FROM_MODIFIERS = frozenset(
+        {"natural", "left", "right", "full", "inner", "outer", "cross", "lateral", "only", "as", "on", "using"}
     )
-    SQL_STOP_WORDS = frozenset(
+    CLAUSE_BREAKERS = frozenset(
         {
-            "select",
-            "where",
-            "group",
-            "having",
-            "order",
-            "limit",
-            "offset",
-            "fetch",
-            "window",
-            "join",
-            "left",
-            "right",
-            "inner",
-            "outer",
-            "cross",
-            "full",
-            "on",
-            "using",
-            "as",
-            "union",
-            "intersect",
-            "except",
+            "select", "where", "group", "having", "order", "limit", "offset", "fetch",
+            "window", "union", "intersect", "except", "qualify", "returning", "values",
         }
     )
+    # Funciones cuya sintaxis usa FROM dentro de sus argumentos: ese FROM no abre una clausula.
+    FROM_ARG_FUNCTIONS = frozenset({"extract", "substring", "trim", "position", "overlay"})
 
     DEFAULT_ALLOWED_FUNCTIONS: frozenset[str] = frozenset({
         "abs", "avg", "cast", "ceil", "ceiling", "char_length", "character_length",
@@ -955,7 +972,14 @@ class SqlReadOnlyGuard:
                 table_scan_out.append(unquoted)
                 continue
 
+            # '#' es comentario en MySQL y XOR en PostgreSQL: ambiguo, se rechaza.
+            if ch == "#":
+                return None, None, "FORBIDDEN_HASH_TOKEN"
+
             if ch == "-" and nxt == "-":
+                # MySQL solo trata '--' como comentario si le sigue un espacio.
+                if i + 2 < n and not raw_query[i + 2].isspace():
+                    return None, None, "FORBIDDEN_AMBIGUOUS_LINE_COMMENT"
                 keyword_scan_out.append(" ")
                 table_scan_out.append(" ")
                 i += 2
@@ -988,19 +1012,37 @@ class SqlReadOnlyGuard:
 
     @classmethod
     def _extract_referenced_tables(cls, unquoted_sql: str) -> list[str]:
+        """Tablas en posicion de from-item: FROM, *JOIN, comas de FROM y joins entre parentesis.
+
+        Pila por nivel de parentesis: [en_clausula_from, se_espera_tabla, from_permitido].
+        """
         cte_names = {m.lower() for m in cls.CTE_NAME_PATTERN.findall(unquoted_sql)}
         tables: list[str] = []
-        for seg in cls.TABLE_CLAUSE_PATTERN.findall(unquoted_sql):
-            for item in seg.split(","):
-                tokens = item.strip().split()
-                if not tokens:
-                    continue
-                first = tokens[0].strip()
-                if first.lower() not in cls.SQL_STOP_WORDS and re.match(
-                    r"^[A-Za-z_][A-Za-z0-9_.]*$", first
-                ):
-                    if first.split(".")[-1].lower() not in cte_names:
-                        tables.append(first)
+        stack: list[list[bool]] = [[False, False, True]]
+        prev = ""
+        for tok in cls.TOKEN_PATTERN.findall(unquoted_sql):
+            frame = stack[-1]
+            low = tok.lower()
+            if tok == "(":
+                stack.append([frame[1], frame[1], prev not in cls.FROM_ARG_FUNCTIONS])
+                frame[1] = False
+            elif tok == ")":
+                if len(stack) > 1:
+                    stack.pop()
+            elif tok == ",":
+                frame[1] = frame[0]
+            elif (low == "from" or low.endswith("join")) and frame[2]:
+                frame[0] = frame[1] = True
+            elif low in cls.FROM_MODIFIERS:
+                if low in {"on", "using"}:
+                    frame[1] = False
+            elif low in cls.CLAUSE_BREAKERS:
+                frame[0] = frame[1] = False
+            elif frame[1] and re.match(r"^[A-Za-z_]", tok):
+                if "." in tok or low not in cte_names:
+                    tables.append(tok)
+                frame[1] = False
+            prev = low
         return tables
 
     def check_plan(self, plan: AgentPlan) -> list[str]:
@@ -1077,8 +1119,7 @@ class SqlReadOnlyGuard:
 
             if self._allowed_tables is not None:
                 for tbl in referenced:
-                    base_tbl = tbl.split(".")[-1].lower()
-                    if base_tbl not in self._allowed_tables:
+                    if tbl.lower() not in self._allowed_tables:
                         errors.append(
                             f"STEP[{idx}] FORBIDDEN_SQL_TABLE: '{tbl}'"
                         )

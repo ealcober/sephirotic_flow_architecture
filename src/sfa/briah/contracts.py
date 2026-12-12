@@ -21,6 +21,7 @@ class RotaPath(Protocol, Generic[I, O]):
 
 
 def verify_rota_roundtrip(path: RotaPath[I, O], sample: I) -> bool:
+    """Checks `backward(forward(x)) == x` (left inverse) and `forward(backward(forward(x))) == forward(x)` (forward stability) for one sample."""
     enc = path.forward(sample)
     dec = path.backward(enc)
     return bool(dec == sample and path.forward(dec) == enc)

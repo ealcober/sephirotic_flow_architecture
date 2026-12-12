@@ -23,6 +23,10 @@ GENESIS_HASH = "0" * 64
 SyncMode = Literal["always", "deferred"]
 
 
+class WalIntegrityError(RuntimeError):
+    """Una linea completa del WAL no supera CRC32/cadena/JSON: el fichero se deja intacto."""
+
+
 class MaljutSink(Protocol, Generic[VM]):
     def materialize(self, view_model: VM) -> None: ...
 
@@ -38,6 +42,14 @@ def _fsync_directory(directory: Path) -> None:
             os.close(dir_fd)
     except OSError:
         pass
+
+
+def _truncate_durably(path: Path, size: int) -> None:
+    """Trunca y hace fsync del fichero y de su directorio para que el nuevo tamano sea durable."""
+    os.truncate(path, size)
+    with path.open("r+b") as fh:
+        os.fsync(fh.fileno())
+    _fsync_directory(path.parent)
 
 
 class WriteAheadLogSink:
@@ -58,10 +70,11 @@ class WriteAheadLogSink:
         self._known_stat: tuple[int, int] | None = None
         with self._exclusive_file_lock():
             existed = self._path.exists()
-            count, valid_bytes, tail_hash = self._count_valid_prefix()
+            count, valid_bytes, tail_hash, _ = self._scan_locked(collect=False)
+            # Solo una ultima linea sin '\n' (escritura interrumpida) llega aqui: las lineas
+            # completas invalidas ya lanzaron WalIntegrityError sin tocar el fichero.
             if existed and valid_bytes < self._path.stat().st_size:
-                os.truncate(self._path, valid_bytes)
-                _fsync_directory(self._path.parent)
+                _truncate_durably(self._path, valid_bytes)
             self._lsn = count
             self._last_hash = tail_hash
             self._refresh_stat_locked()
@@ -106,23 +119,6 @@ class WriteAheadLogSink:
             return None
         line = raw_line[:-1].decode("utf-8", errors="replace")
         parts = line.split("|", 3)
-        if len(parts) == 3:
-            lsn_str, crc_hex, payload = parts
-            if not lsn_str.isdigit() or len(crc_hex) != 8:
-                return None
-            if (zlib.crc32(payload.encode("utf-8")) & 0xFFFFFFFF) != int(crc_hex, 16):
-                return None
-            try:
-                decoded = json.loads(payload)
-            except json.JSONDecodeError:
-                return None
-            if not isinstance(decoded, list) or not all(isinstance(x, str) for x in decoded):
-                return None
-            lsn_val = int(lsn_str)
-            chain_hash = self._compute_chain_digest(
-                lsn_val, expected_prev_hash or GENESIS_HASH, payload
-            )
-            return lsn_val, chain_hash, decoded
         if len(parts) == 4:
             lsn_str, crc_hex, chain_hex, payload = parts
             if not lsn_str.isdigit() or len(crc_hex) != 8 or len(chain_hex) != 64:
@@ -151,6 +147,7 @@ class WriteAheadLogSink:
         size = self._path.stat().st_size
         if size == 0:
             return 0, GENESIS_HASH
+        # Lee hacia atras por bloques de 4 KB hasta tener la ultima linea completa entera.
         with self._path.open("rb") as fh:
             pos = size
             buf = b""
@@ -159,50 +156,53 @@ class WriteAheadLogSink:
                 pos -= read_len
                 fh.seek(pos)
                 buf = fh.read(read_len) + buf
-                trimmed = buf[:-1] if buf.endswith(b"\n") else buf
-                nl_idx = trimmed.rfind(b"\n")
-                if nl_idx != -1:
-                    last_line = trimmed[nl_idx + 1 :] + (b"\n" if buf.endswith(b"\n") else b"")
+                last_nl = buf.rfind(b"\n")
+                if last_nl != -1 and (pos == 0 or buf.rfind(b"\n", 0, last_nl) != -1):
                     break
-            else:
-                last_line = buf
+        last_nl = buf.rfind(b"\n")
+        complete_end = 0 if last_nl == -1 else pos + last_nl + 1
+        # Bajo el flock exclusivo ningun escritor SFA esta a mitad de trama: una cola sin '\n'
+        # es una escritura interrumpida y se trunca antes de anadir la trama nueva.
+        if complete_end < size:
+            _truncate_durably(self._path, complete_end)
+        if complete_end == 0:
+            return 0, GENESIS_HASH
+        last_line = buf[buf.rfind(b"\n", 0, last_nl) + 1 : last_nl + 1]
         parsed = self._parse_frame(last_line, expected_prev_hash=None)
         if parsed is not None:
             return parsed[0], parsed[1]
-        count, _, tail_hash = self._count_valid_prefix()
+        count, _, tail_hash, _ = self._scan_locked(collect=False)
         return count, tail_hash
 
-    def _count_valid_prefix(self) -> tuple[int, int, str]:
+    def _scan_locked(self, collect: bool) -> tuple[int, int, str, list[list[str]]]:
+        """Recorre el WAL verificando CRC32 y cadena trama a trama (O(1) RAM si collect=False).
+
+        Devuelve (tramas_validas, offset_valido, hash_de_cola, lotes). Una ultima linea sin '\\n'
+        es una escritura interrumpida y termina el recorrido; una linea completa invalida lanza
+        WalIntegrityError sin modificar el fichero.
+        """
+        batches: list[list[str]] = []
         if not self._path.exists():
-            return 0, 0, GENESIS_HASH
+            return 0, 0, GENESIS_HASH, batches
         count = 0
         valid_offset = 0
         prev_hash = GENESIS_HASH
         with self._path.open("rb") as fh:
             for raw_line in fh:
+                if not raw_line.endswith(b"\n"):
+                    break
                 parsed = self._parse_frame(raw_line, expected_prev_hash=prev_hash)
                 if parsed is None:
-                    break
-                _, prev_hash, _ = parsed
+                    raise WalIntegrityError(
+                        f"Invalid WAL frame #{count + 1} at byte {valid_offset} in "
+                        f"{self._path}; file left untouched."
+                    )
+                _, prev_hash, decoded = parsed
+                if collect:
+                    batches.append(decoded)
                 count += 1
                 valid_offset += len(raw_line)
-        return count, valid_offset, prev_hash
-
-    def _scan_valid_prefix(self) -> tuple[list[list[str]], int]:
-        if not self._path.exists():
-            return [], 0
-        batches: list[list[str]] = []
-        valid_offset = 0
-        prev_hash = GENESIS_HASH
-        with self._path.open("rb") as fh:
-            for raw_line in fh:
-                parsed = self._parse_frame(raw_line, expected_prev_hash=prev_hash)
-                if parsed is None:
-                    break
-                _, prev_hash, decoded = parsed
-                batches.append(decoded)
-                valid_offset += len(raw_line)
-        return batches, valid_offset
+        return count, valid_offset, prev_hash, batches
 
     def materialize_batch(
         self,
@@ -223,8 +223,9 @@ class WriteAheadLogSink:
             next_lsn = self._lsn + 1
             chain_hash = self._compute_chain_digest(next_lsn, self._last_hash, payload)
             frame = f"{next_lsn}|{crc:08x}|{chain_hash}|{payload}\n"
-            with self._path.open("a", encoding="utf-8") as fh:
-                fh.write(frame)
+            # Binario: ninguna plataforma traduce '\n' y el CRC32 cubre exactamente estos bytes.
+            with self._path.open("ab") as fh:
+                fh.write(frame.encode("utf-8"))
                 fh.flush()
                 if do_sync:
                     os.fsync(fh.fileno())
@@ -238,13 +239,25 @@ class WriteAheadLogSink:
     def flush_sync(self) -> None:
         with self._exclusive_file_lock():
             if self._path.exists():
-                with self._path.open("a", encoding="utf-8") as fh:
+                with self._path.open("ab") as fh:
                     fh.flush()
                     os.fsync(fh.fileno())
                 _fsync_directory(self._path.parent)
 
     def materialize(self, view_model: str) -> None:
         self.materialize_batch((view_model,))
+
+    def head(self) -> tuple[int, str]:
+        """(LSN, hash de cola) del fichero: anclarlo fuera del WAL detecta truncados de cola."""
+        with self._exclusive_file_lock():
+            current_stat: tuple[int, int] | None = None
+            if self._path.exists():
+                st = self._path.stat()
+                current_stat = (st.st_ino, st.st_size)
+            if current_stat != self._known_stat:
+                self._lsn, self._last_hash = self._read_tail_state()
+                self._refresh_stat_locked()
+            return self._lsn, self._last_hash
 
     def compact(self, snapshot_records: Sequence[str], chunk_size: int = 256) -> int:
         if chunk_size <= 0:
@@ -259,7 +272,7 @@ class WriteAheadLogSink:
             try:
                 next_lsn = 0
                 prev_hash = GENESIS_HASH
-                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                with os.fdopen(fd, "wb") as fh:
                     items = list(snapshot_records)
                     for start in range(0, len(items), chunk_size):
                         chunk = items[start : start + chunk_size]
@@ -267,7 +280,7 @@ class WriteAheadLogSink:
                         crc = zlib.crc32(payload.encode("utf-8")) & 0xFFFFFFFF
                         next_lsn += 1
                         prev_hash = self._compute_chain_digest(next_lsn, prev_hash, payload)
-                        fh.write(f"{next_lsn}|{crc:08x}|{prev_hash}|{payload}\n")
+                        fh.write(f"{next_lsn}|{crc:08x}|{prev_hash}|{payload}\n".encode("utf-8"))
                     fh.flush()
                     os.fsync(fh.fileno())
                 os.replace(tmp_path, self._path)
@@ -283,8 +296,9 @@ class WriteAheadLogSink:
 
     def recover_batches(self) -> list[list[str]]:
         with self._exclusive_file_lock():
-            batches, _ = self._scan_valid_prefix()
-            self._lsn = len(batches)
+            count, _, tail_hash, batches = self._scan_locked(collect=True)
+            self._lsn = count
+            self._last_hash = tail_hash
             self._refresh_stat_locked()
             return batches
 

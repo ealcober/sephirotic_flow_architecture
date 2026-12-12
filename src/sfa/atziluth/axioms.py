@@ -40,6 +40,8 @@ def validate_topology_axioms() -> bool:
         return False
     if len(CANONICAL_ROTA_PAIRS) != ROTA_INVERSE_PAIRS or len(CANONICAL_ROTA_PAIRS) * 2 != PATHS_PER_TREE:
         return False
+    if len({frozenset((o, d)) for _, o, d in CANONICAL_ROTA_PAIRS}) != ROTA_INVERSE_PAIRS:
+        return False
     seen: set[int] = set()
     adj: dict[SephirotNode, set[SephirotNode]] = {n: set() for n in SephirotNode}
     for pid, orig, dst in CANONICAL_ROTA_PAIRS:

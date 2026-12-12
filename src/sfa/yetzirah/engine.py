@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from contextvars import ContextVar
 from multiprocessing.shared_memory import SharedMemory
 from pathlib import Path
-from typing import Callable, Generic, Literal, TypeVar, overload
+from typing import BinaryIO, Callable, Generic, Literal, TypeVar, overload
 from sfa.atziluth.axioms import NODES_PER_TREE, SephirotNode, validate_topology_axioms
 from sfa.briah.contracts import (
     DispatchOutcome,
@@ -42,7 +42,8 @@ def get_daat_context() -> dict[str, object]:
     return ctx
 
 
-def _cleanup_shm(shm: SharedMemory, unlink: bool) -> None:
+def _cleanup_shm(shm: SharedMemory, unlink: bool, lock_fh: BinaryIO, lock_path: Path) -> None:
+    lock_fh.close()
     try:
         shm.close()
     except Exception:
@@ -52,6 +53,9 @@ def _cleanup_shm(shm: SharedMemory, unlink: bool) -> None:
             shm.unlink()
         except Exception:
             pass
+        # El creador cierra el ciclo de vida: los procesos ya adjuntos conservan su descriptor
+        # (mismo inodo) y ningun consumidor nuevo puede adjuntarse a un segmento sin nombre.
+        lock_path.unlink(missing_ok=True)
 
 
 class ZeroGCBuffer:
@@ -79,7 +83,16 @@ class ZeroGCBuffer:
             )
         self._owns_segment = create
         self._nodes_per_level = nodes_per_level
-        self._shm = SharedMemory(create=create, size=byte_size, name=name)
+        # Un consumidor (create=False) no registra el segmento en su resource_tracker: si lo
+        # hiciera, el tracker haria unlink al terminar el proceso y destruiria el del creador.
+        if sys.version_info >= (3, 13):
+            self._shm = SharedMemory(create=create, size=byte_size, name=name, track=create)
+        else:
+            self._shm = SharedMemory(create=create, size=byte_size, name=name)
+            if not create and os.name == "posix":
+                from multiprocessing import resource_tracker
+
+                resource_tracker.unregister(f"/{self._shm.name}", "shared_memory")
         if self._shm.buf is None:
             raise RuntimeError("No se pudo asignar el buffer de memoria compartida.")
         if self._shm.size < byte_size:
@@ -94,11 +107,18 @@ class ZeroGCBuffer:
         self._slices: list[memoryview[int] | memoryview[float]] = []
         self._closed = False
         self._ipc_lock_path = Path(tempfile.gettempdir()) / f"sfa_shm_{self._shm.name}.lock"
-        self._finalizer = weakref.finalize(self, _cleanup_shm, self._shm, self._owns_segment)
+        # Descriptor abierto una vez: flock excluye procesos; el threading.Lock excluye hilos que
+        # comparten este descriptor (flock no bloquea dos veces la misma descripcion de fichero).
+        self._ipc_lock_fh: BinaryIO = self._ipc_lock_path.open("a+b")
+        self._ipc_thread_lock = threading.Lock()
+        self._finalizer = weakref.finalize(
+            self, _cleanup_shm, self._shm, self._owns_segment, self._ipc_lock_fh, self._ipc_lock_path
+        )
 
     @contextlib.contextmanager
     def ipc_lock(self) -> Iterator[None]:
-        with self._ipc_lock_path.open("a+b") as fh:
+        with self._ipc_thread_lock:
+            fh = self._ipc_lock_fh
             if sys.platform == "win32":  # pragma: no cover
                 fh.seek(0)
                 msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
@@ -215,12 +235,18 @@ class ZeroGCBuffer:
         self._typed_cache.clear()
         self.view.release()
         self._finalizer.detach()
-        _cleanup_shm(self._shm, self._owns_segment)
+        _cleanup_shm(self._shm, self._owns_segment, self._ipc_lock_fh, self._ipc_lock_path)
         self._closed = True
 
 
 class SephiroticEngine(Generic[S, I]):
-    """Motor Sefirotico Determinista con I/O no bloqueante para lectores, OCC y soporte async."""
+    """Motor Sefirotico Determinista con I/O no bloqueante para lectores, OCC y soporte async.
+
+    Guevura validates every candidate against its base state. `on_commit` and
+    `reconcile_concurrent` receive already validated states and
+    must preserve the Guevura invariant (in `SwarmOrchestrator` they only append or
+    retract approved plans).
+    """
 
     def __init__(
         self,
@@ -250,6 +276,8 @@ class SephiroticEngine(Generic[S, I]):
             raise ValueError("max_history debe ser mayor que cero.")
         if max_cas_retries <= 0:
             raise ValueError("max_cas_retries debe ser mayor que cero.")
+        if max_reconciliation_steps < 1:
+            raise ValueError("max_reconciliation_steps debe ser mayor que cero.")
         self._tiferet_state: S = initial_state
         self._version: int = 0
         self._rota_codec = rota_codec
@@ -316,9 +344,20 @@ class SephiroticEngine(Generic[S, I]):
         ingested = self._jojma(signal) if self._jojma is not None else signal
         return self._bina(ingested) if self._bina is not None else ingested
 
-    def _emit_post_commit_projections(self, committed: S) -> None:
-        if self._netsaj is not None:
-            self._netsaj(committed)
+    def _emit_post_commit_projections(self, committed: S, hod_snapshot: S | str) -> None:
+        """Desciende desde Tiferet en el orden del Arbol: Netsaj (6) -> Hod (7) -> Yesod (8) -> Maljut (9).
+
+        Se ejecuta bajo _io_lock: ningun undo/redo/abort observa el hueco entre la publicacion
+        del estado y el registro de Hod.
+        """
+        try:
+            if self._netsaj is not None:
+                self._netsaj(committed)
+        finally:
+            # Hod registra el estado anterior aunque Netsaj falle: la transicion publicada
+            # sigue siendo reversible con undo().
+            with self._lock:
+                self._hod_history.append(hod_snapshot)
         projected: object = (
             self._yesod(committed) if self._yesod is not None else committed
         )
@@ -386,6 +425,9 @@ class SephiroticEngine(Generic[S, I]):
                             if self._on_commit is not None
                             else candidate_to_commit
                         )
+                        # El snapshot de Hod se codifica y verifica (ROTA) antes de cualquier
+                        # efecto externo; bajo _io_lock ningun otro mutador cambia el estado.
+                        hod_snapshot = self._encode_snapshot(self._tiferet_state)
 
                     # I/O de persistencia previa fuera de _lock para no congelar lecturas
                     if self._before_commit is not None:
@@ -394,13 +436,12 @@ class SephiroticEngine(Generic[S, I]):
                         external_materialize(committed)
 
                     with self._lock:
-                        self._hod_history.append(self._encode_snapshot(self._tiferet_state))
                         self._redo_history.clear()
                         self._tiferet_state = committed
                         self._version += 1
                         new_version = self._version
 
-                    self._emit_post_commit_projections(committed)
+                    self._emit_post_commit_projections(committed, hod_snapshot)
                     return DispatchOutcome(
                         accepted=True,
                         status="committed",
@@ -453,8 +494,11 @@ class SephiroticEngine(Generic[S, I]):
         expected_state: S,
         reconcile_concurrent: Callable[[S], S] | None = None,
     ) -> bool:
-        """Revierte un commit cuya materializacion externa fallo, incluso si otro hilo avanzo despues."""
-        with self._lock:
+        """Revierte un commit cuya materializacion externa fallo, incluso si otro hilo avanzo despues.
+
+        Se serializa con los commits en curso (`_io_lock`), igual que undo y redo.
+        """
+        with self._io_lock, self._lock:
             if self._tiferet_state == expected_state and self._hod_history:
                 previous_state = self._decode_snapshot(self._hod_history.pop())
                 self._tiferet_state = previous_state
@@ -490,13 +534,14 @@ class SephiroticEngine(Generic[S, I]):
                 if not self._hod_history:
                     return False
                 previous_state = self._decode_snapshot(self._hod_history[-1])
+                redo_snapshot = self._encode_snapshot(self._tiferet_state)
             if self._on_undo is not None:
                 self._on_undo(previous_state)
             with self._lock:
                 if not self._hod_history:
                     return False
                 self._hod_history.pop()
-                self._redo_history.append(self._encode_snapshot(self._tiferet_state))
+                self._redo_history.append(redo_snapshot)
                 self._tiferet_state = previous_state
                 self._version += 1
                 self._last_yesod_projection = (
@@ -512,16 +557,16 @@ class SephiroticEngine(Generic[S, I]):
                 if not self._redo_history:
                     return False
                 next_state = self._decode_snapshot(self._redo_history[-1])
+                hod_snapshot = self._encode_snapshot(self._tiferet_state)
             if self._before_commit is not None:
                 self._before_commit(next_state)
             with self._lock:
                 if not self._redo_history:
                     return False
                 self._redo_history.pop()
-                self._hod_history.append(self._encode_snapshot(self._tiferet_state))
                 self._tiferet_state = next_state
                 self._version += 1
-            self._emit_post_commit_projections(next_state)
+            self._emit_post_commit_projections(next_state, hod_snapshot)
             return True
 
 

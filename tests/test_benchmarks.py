@@ -10,3 +10,5 @@ def test_zero_gc_benchmark_reports_zero_hot_loop_allocations() -> None:
     assert report.zgc_hot_heap_peak_bytes <= 256
     assert report.heap_hot_heap_peak_bytes > 0
     assert report.zgc_ticks_per_sec > 0
+    assert report.list_ticks_per_sec > 0
+    assert report.repeats >= 1

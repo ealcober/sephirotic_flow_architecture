@@ -11,7 +11,7 @@ from sfa.yetzirah.engine import (
     ZeroGCBuffer,
     get_daat_context,
 )
-from sfa.assiah.sinks import MaljutSink, WriteAheadLogSink
+from sfa.assiah.sinks import MaljutSink, WalIntegrityError, WriteAheadLogSink
 
 __all__ = [
     "DAAT_ABYSS_BUS",
@@ -24,6 +24,7 @@ __all__ = [
     "SephiroticEngine",
     "ShinReconciler",
     "ValidationResult",
+    "WalIntegrityError",
     "WriteAheadLogSink",
     "ZeroGCBuffer",
     "get_daat_context",
