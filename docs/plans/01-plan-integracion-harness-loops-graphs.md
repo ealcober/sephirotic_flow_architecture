@@ -5,6 +5,10 @@
 - **Formato:** plan punto a punto. Las secciones 1 a 5 son el planteamiento; **la sección 6 es el plan ejecutable**, con un punto numerado por cambio (evidencia, daño, sesgo, falsación, remedio, ampliación y `Estado`). Donde un punto de la sección 6 y una fase discrepen, manda el punto.
 - **Alcance:** las cinco fases de *Harness, Loops & Graphs* y todo lo que las auditorías [01](../audits/2026-11-25/01-auditoria-completa-sfa-v1.1.0.md) y [02](../audits/2026-12-12/02-parches-produccion-sfa-ai.md) dejaron como restricción, afirmación sin verificar o hueco conocido (§7).
 - **Sondas:** [`01-sondas/sondas.py`](01-sondas/sondas.py) → [`sondas.out`](01-sondas/sondas.out) y [`01-sondas/sonda_stall.py`](01-sondas/sonda_stall.py) → [`sonda_stall.out`](01-sondas/sonda_stall.out). Las 11 predicciones se confirmaron.
+- **Prototipos del challenge (`/challenge-ampliar`, 2026-12-23):** cada función de los prototipos es el parche de su punto.
+  - [`proto_plan01.py`](01-sondas/proto_plan01.py) aplica en memoria las soluciones que tocan código existente (P2, P3, P4, P7, P8, P9, P11, P12 y P20), y [`proto_checks.py`](01-sondas/proto_checks.py) ejecuta sus escenarios. Salida en [`proto_plan01.out`](01-sondas/proto_plan01.out): con las soluciones puestas, **los 128 tests actuales pasan en 3.14 y en 3.12**, y los 23 escenarios coinciden con su predicción.
+  - [`proto_graph.py`](01-sondas/proto_graph.py) prototipa el contrato y el grafo (P1, P13 a P16 y P18). Salida en [`proto_graph.out`](01-sondas/proto_graph.out): 20 de 20 escenarios.
+  - [`sonda_raiz.out`](01-sondas/sonda_raiz.out) recoge las sondas S13 y S14.
 - **Invariante rector:** las tres sefirot superiores (Kéter, Jojmá y Biná) actúan como **una sola unidad**, y el flujo conserva la dirección del Tzimtzum: la tríada se sella una vez, desciende, y nada por debajo la reescribe (P1, §5 regla 4).
 
 ## 1. Diagnóstico de Sinergia: ¿Por qué mejora radicalmente SFA?
@@ -232,18 +236,21 @@ Convenciones:
   1. **Challenge.** El planteamiento original repartía la tríada en tres piezas y dos mundos. Eso rompe el requisito rector: tres objetos pueden divergir. Un solo `RunContract` congelado no puede. El par 4 deja de ser decorativo: las fronteras de Biná llegan a Guevurá como reglas de validación.
   2. **Verificación.** `frozen=True, slots=True` impide modificarlo después de sellarlo. El hash se calcula sobre una forma canónica ordenada, así que no depende del orden de los `frozenset`. Sin bloqueos.
   3. **Implementación.**
-     - En [contracts.py](../../src/sfa/briah/contracts.py): `@dataclass(frozen=True, slots=True) class RunContract` con `task_id: str`, `allowed_tools: frozenset[str]`, `allowed_sources: frozenset[str]`, `max_attempts: int`, `max_tool_calls: int`, `require_human_approval: bool = False` y `goal: str = ""`.
+     - En [contracts.py](../../src/sfa/briah/contracts.py): `@dataclass(frozen=True, slots=True) class RunContract` con `task_id: str`, `allowed_tools: frozenset[str]`, `allowed_sources: frozenset[str]`, `max_attempts: int`, `max_tool_calls: int`, `require_human_approval: bool = False`, `goal: str = ""` y `artifacts: frozenset[str] = frozenset()` (los artefactos que la corrida puede producir; vacío declara que no se restringen).
      - `__post_init__` exigirá `task_id` no vacío, `max_attempts >= 1` y `max_tool_calls >= 0` (`ValueError`).
      - `contract_hash() -> str`: SHA-256 del JSON canónico (`sort_keys=True`, conjuntos como listas ordenadas).
      - En `sfa_ai/guardrails.py`: `CompositeGuevuraGuard.from_contract(contract, extra_rules=())`, que antepone `ToolAllowlistGuard(contract.allowed_tools)`.
-     - En `axioms.py`: `SUPERNAL_TRIAD: Final = (SephirotNode.KETER, SephirotNode.JOJMA, SephirotNode.BINA)`.
+     - En `sfa_ai/reconciler.py`: `SwarmOrchestrator.from_contract(contract, planner, extra_rules=(), **kwargs)`, que construye ese guard y fija `max_reflection_steps=contract.max_attempts` y `stall_patience=1`. Sin esto, `max_attempts` sería un dato sin efecto.
+     - `src/sfa/__init__.py` exporta `RunContract`.
   4. **Tests.**
      - `test_p01_run_contract_is_one_sealed_unit`: inmutable (`FrozenInstanceError`), hash estable e independiente del orden de construcción, y distinto si cambia cualquier campo.
      - `test_p01_contract_rejects_invalid_budgets`.
      - `test_p01_guevura_enforces_contract_tools`: un plan con una herramienta fuera de `allowed_tools` se rechaza con `FORBIDDEN_TOOL`.
      - `test_p01_supernal_triad_runs_contiguously_before_jesed`: con los tres *hooks* instrumentados, la traza empieza por `KETER, JOJMA, BINA` y Jésed va después.
+     - `test_p01_contract_budgets_govern_the_swarm`: con `max_attempts=2`, un planificador que nunca acierta recibe exactamente 2 propuestas.
      - **Aceptación:** `pytest tests/test_plan_01.py -k p01` pasa.
   5. **Documentación.** README («Flow Topology») y `claude.md` §1: «Keter, Jojma and Bina act as one sealed unit: a single immutable `RunContract` carries the goal and budgets, the declared artifacts and the tool and source boundaries. It is sealed once, before the descent, and reaches Guevura through canonical pair 4 (Bina–Guevura); nothing below rewrites it.»
+  - **Cierre.** Verificado con `proto_graph.py` (`P1-sellado`, `P1-presupuestos`, `P1-artefacto-no-declarado`) y con la lectura de `_normalize_intent`. Se cayó la tríada repartida en tres piezas. Aparecieron el campo `artifacts` y `from_contract`: sin ellos, Jojmá y los presupuestos serían datos sin efecto. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 #### P2. Los defectos son texto libre y `rejected` no dice por qué terminó el bucle
@@ -261,12 +268,13 @@ Convenciones:
      - En [axioms.py](../../src/sfa/atziluth/axioms.py): `class LoopStatus(StrEnum)` con `ACCEPTED`, `BLOCKED`, `STALLED`, `EXHAUSTED`, `REJECTED` y `CAS_CONFLICT`; y `@dataclass(frozen=True, slots=True) class StructuredDefect` con `code`, `locator`, `remediation`, `is_blocking: bool = False` y la propiedad `fingerprint -> tuple[str, str]`.
      - En `contracts.py`: `ValidationResult.defects: tuple[StructuredDefect, ...] = ()`, `ValidationResult.structured()` (devuelve `defects` o convierte cada error heredado en `StructuredDefect("INVARIANT_VIOLATION", locator=msg, remediation=msg)`) y `ValidationResult.messages()` (devuelve `errors` o `f"{code}@{locator}: {remediation}"`).
      - `DispatchOutcome` gana `loop_status: LoopStatus = LoopStatus.REJECTED`, `defects: tuple[StructuredDefect, ...] = ()`, `defect_history: tuple[frozenset[tuple[str, str]], ...] = ()` y `attempts: int = 0`. `__post_init__` normaliza los casos incoherentes: `accepted=True` → `ACCEPTED`; `status == "cas_conflict"` → `CAS_CONFLICT`.
-     - `sfa/__init__.py` exporta `LoopStatus`, `StructuredDefect`, `RunContract` y `DispatchOutcome`.
+     - `sfa/__init__.py` exporta `LoopStatus`, `StructuredDefect` y `DispatchOutcome`.
   4. **Tests.**
      - `test_p02_legacy_errors_become_structured_defects` y `test_p02_structured_defects_render_messages`.
      - `test_p02_outcome_loop_status_is_never_inconsistent`: un `DispatchOutcome(accepted=True, …)` construido sin `loop_status` lee `ACCEPTED`.
      - **Aceptación:** `pytest tests/test_plan_01.py -k p02` pasa y `pytest` completo pasa.
   5. **Documentación.** `claude.md` Layer 1 y Layer 2: «`LoopStatus` (accepted, blocked, stalled, exhausted, rejected, cas_conflict) and `StructuredDefect` (`code`, `locator`, `remediation`, `is_blocking`); `ValidationResult` accepts structured defects or legacy string errors.»
+  - **Cierre.** Verificado con el prototipo: 128 tests actuales en verde con el `DispatchOutcome` ampliado, y los escenarios `P2-heredado-no-estanca` y `P2-heredado-identico-estanca`. Se cayeron los cuatro estados y el `locator="root"`. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 ### 6.2 Bucle con progreso (Fase 3)
@@ -291,7 +299,8 @@ Convenciones:
      - `REJECTED`: no hay reconciliador.
      - `EXHAUSTED`: se alcanza `max_reconciliation_steps`.
      - Antes de llamar a Shin, el motor publica `shin_defects` (la tupla de `StructuredDefect`) en el contexto de Daát y le pasa `verdict.messages()`.
-     - El `DispatchOutcome` rechazado lleva `loop_status`, `defects`, `defect_history` y `attempts`.
+     - La aceptación se señala con una bandera `accepted`, no con `accepted_candidate is None` ([engine.py:398](../../src/sfa/yetzirah/engine.py#L398)): hoy un estado `None` que Guevurá valida se rechaza (sonda S13).
+     - Todo `DispatchOutcome`, aceptado o rechazado, lleva `loop_status`, `defects`, `defect_history` y `attempts`.
      - `SwarmOrchestrator` acepta `stall_patience` y lo pasa al motor.
   4. **Tests.**
      - `test_p03_blocking_defect_stops_at_first_attempt` (Shin llamado 0 veces, `BLOCKED`).
@@ -299,8 +308,10 @@ Convenciones:
      - `test_p03_stall_is_off_by_default` (sin `stall_patience`, el mismo escenario agota y da `EXHAUSTED`).
      - `test_p03_exhausted_never_publishes_last_draft` y `test_p03_no_reconciler_reports_rejected`.
      - `test_p03_shin_reads_structured_defects_from_daat`.
+     - `test_p03_none_state_can_be_accepted` (escenario S13) y `test_p03_repaired_candidate_reports_its_defect_history`.
      - **Aceptación:** `pytest tests/test_plan_01.py -k p03` pasa y `pytest` completo pasa sin tocar ningún test existente.
   5. **Documentación.** README (garantía 1) y `claude.md` Layer 3: «The repair loop stops with a reason: `blocked` (a blocking defect, no retry), `stalled` (same defect fingerprint repeated, opt-in via `stall_patience`), `exhausted` (budget spent) or `rejected` (no reconciler). The last invalid draft is never published. Structured defects reach Shin through the Daat bus.»
+  - **Cierre.** Verificado con el prototipo: `P3-blocked`, `P3-stalled`, `P3-stall-off-por-defecto`, `P3-sin-shin`, `P3-reparado` y `P3-daat`, con los 128 tests actuales en verde. Se cayó el hash del candidato. Apareció el rechazo de estados `None` (S13). No queda nada abierto.
 - **Estado:** AMPLIADO
 
 #### P4. `on_commit` puede publicar un estado que Guevurá rechazaría
@@ -311,13 +322,14 @@ Convenciones:
 - **Remedio (código):** revalidar cuando `on_commit` transforma el estado.
 - **Ampliación:**
   1. **Challenge.** Revalidar siempre produciría Guevurá → Tiféret → Guevurá en cada commit, que rompe el orden 0 → 9 que fija `test_p16_descending_flow_follows_tree_order`. Se revalida solo cuando `on_commit` devuelve un objeto distinto del que recibió. Esa vuelta es un retorno por el par canónico 6 (Guevurá–Tiféret), no un cambio de la dirección del descenso.
-  2. **Verificación.** Los estados son inmutables: si `on_commit` devuelve el mismo objeto, no ha podido cambiar nada. En el enjambre, `_record_approved_plan` devuelve un objeto nuevo y Guevurá vuelve a validar el mismo `pending_plan`, que pasa. Sin bloqueos.
+  2. **Verificación.** Los estados son inmutables: si `on_commit` devuelve el mismo objeto, no ha podido cambiar nada. `reconcile_concurrent` no se revalida: Guevurá juzga candidatos, y un estado reconciliado puede no tener plan pendiente, que el guard del enjambre rechaza con `EMPTY_PENDING_PLAN` ([guardrails.py:1189](../../src/sfa_ai/guardrails.py#L1189), sonda S14); revalidarlo rompería `rollback_plan`. En el enjambre, `_record_approved_plan` devuelve un objeto nuevo y Guevurá vuelve a validar el mismo `pending_plan`, que pasa. Sin bloqueos.
   3. **Implementación.** Tras calcular `committed`, y con `_lock` tomado: si `committed is not candidate_to_commit`, `recheck = self._guevura(committed, self._tiferet_state)`; si no es válido, se devuelve `DispatchOutcome(accepted=False, status="rejected", loop_status=REJECTED, defects=recheck.structured(), …)` antes de cualquier efecto externo.
   4. **Tests.**
      - `test_p04_on_commit_cannot_bypass_guevura` (escenario S11).
      - `test_p04_identity_on_commit_keeps_descending_order` (Guevurá se llama una sola vez).
      - **Aceptación:** `pytest tests/test_plan_01.py -k p04` pasa, y `pytest tests/test_audit_2026_11_25.py -k "p16 or p22"` sigue pasando.
   5. **Documentación.** En README, `claude.md` y el docstring de `SephiroticEngine`, la frase «`on_commit` and `reconcile_concurrent` must preserve the Guevura invariant» pasa a: «When `on_commit` returns a different object, Tiferet sends it back to Guevura (canonical pair 6) before any side effect; an invalid result is rejected. `reconcile_concurrent` must preserve the Guevura invariant.»
+  - **Cierre.** Verificado con `P4-on_commit-invalido` y `P4-identidad-una-sola-validacion`; en los escenarios del enjambre hubo 3 revalidaciones, todas válidas. Se cayeron revalidar siempre y revalidar `reconcile_concurrent` (S14). No queda nada abierto.
 - **Estado:** AMPLIADO
 
 ### 6.3 Harness (Fase 2)
@@ -340,6 +352,7 @@ Convenciones:
      - `test_p05_run_resumes_from_wal_without_transcript`: el estado se escribe en un `WriteAheadLogSink`, se abre otra instancia y se recupera igual.
      - **Aceptación:** `pytest tests/test_plan_01.py -k p05` pasa.
   5. **Documentación.** `claude.md` (`models.py`): «`HarnessRunState` keeps a run outside the transcript (phase, artifact references, unresolved defects, budgets) and `HarnessRunStateRota` checkpoints it through Hod.»
+  - **Cierre.** Verificado por lectura de `models.py` y del protocolo `RotaPath` de `contracts.py`. No se cayó nada. Sin prototipo: es código nuevo sin riesgo de rotura. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 #### P6. Los permisos de herramientas se aplican dentro del guard de planes, no al ejecutar
@@ -354,14 +367,16 @@ Convenciones:
   3. **Implementación** (módulo nuevo `src/sfa_ai/harness.py`).
      - `ToolFailure(code: str, message: str, recoverable: bool)` con `to_defect(locator)`: un fallo no recuperable se convierte en defecto bloqueante.
      - `ToolSpec(name, handler: Callable[[Mapping[str, object]], str], required_args: frozenset[str] = frozenset(), source_arg: str | None = None)`.
-     - `HarnessPolicyGate(contract, tools)` con `invoke(call: ToolCall) -> str | ToolFailure` y `tool_calls_used`.
+     - `HarnessPolicyGate(contract, tools)` con `invoke(call: ToolCall) -> str | ToolFailure`, `tool_calls_used` y `execute(call: ToolCall) -> str`. `execute` tiene la forma de `ToolExecutor`, así que la puerta se pasa tal cual a `execute_with_observation(tool_executor=gate.execute)`; ante un fallo devuelve `TOOL_FAILURE` seguido del JSON del fallo.
      - Orden de comprobación: `TOOL_NOT_ALLOWED`, `TOOL_NOT_REGISTERED`, `INVALID_ARGUMENTS` (faltan o sobran argumentos; recuperable), `SOURCE_NOT_ALLOWED`, `TOOL_BUDGET_EXHAUSTED`, y `TOOL_ERROR` si el `handler` lanza (recuperable).
      - El presupuesto solo se descuenta cuando la llamada llega al `handler`.
   4. **Tests.**
      - `test_p06_gate_blocks_tools_outside_contract`, `test_p06_gate_blocks_unapproved_sources`, `test_p06_gate_enforces_tool_budget`, `test_p06_gate_rejects_unknown_arguments`: en los cuatro, el `handler` registra 0 llamadas.
+     - `test_p06_gate_plugs_into_observation_loop`: `execute_with_observation` con `tool_executor=gate.execute` no supera `max_tool_calls`.
      - `test_p06_injected_document_cannot_reach_forbidden_tool`: un documento con instrucciones hostiles hace que el planificador proponga una herramienta prohibida; Guevurá rechaza el plan y, aun forzando la ejecución, la puerta devuelve `TOOL_NOT_ALLOWED`.
      - **Aceptación:** `pytest tests/test_plan_01.py -k p06` pasa.
   5. **Documentación.** README (garantía 5 y tabla de amenazas) y `claude.md`: «`HarnessPolicyGate` enforces the `RunContract` outside the prompt at execution time: allowed tools, allowed sources, argument shape and the tool-call budget. Failures are structured (`ToolFailure`).»
+  - **Cierre.** Verificado por lectura de `execute_with_observation` y del tipo `ToolExecutor` de `reconciler.py`. Apareció `execute`, que permite usar la puerta sin cambiar ninguna firma. Sin prototipo. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 #### P7. Las observaciones de herramientas llegan al prompt como si fueran instrucciones
@@ -382,6 +397,7 @@ Convenciones:
      - Siguen pasando los dos tests que leen el marcador.
      - **Aceptación:** `pytest tests/test_plan_01.py -k p07` pasa y `pytest` completo pasa.
   5. **Documentación.** `claude.md` (`reconciler.py`): «Tool observations return to Keter inside a single-line JSON envelope marked as untrusted data; they cannot open prompt lines.»
+  - **Cierre.** Verificado con `P7-tres-lineas` y con los dos tests que leen el marcador, en verde bajo el prototipo. No se cayó nada. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 #### P8. El proceso padre retiene toda la salida del sandbox, sin cota
@@ -391,11 +407,11 @@ Convenciones:
 - **Falsación:** que el padre nunca retenga más de `max_output_bytes` por flujo.
 - **Remedio (código):** lectura acotada de los pipes.
 - **Ampliación:**
-  1. **Challenge.** El hijo tiene `RLIMIT_FSIZE=0`, así que redirigir la salida a un fichero lo mataría. Se leen los pipes con hilos y, al superar la cota, se mata el proceso.
-  2. **Verificación.** Los hilos siguen vaciando el pipe hasta el final para que ninguno quede bloqueado. Sin bloqueos.
+  1. **Challenge.** El hijo tiene `RLIMIT_FSIZE=0`, así que redirigir la salida a un fichero lo mataría. Se leen los pipes desde el padre con un único bucle de `selectors` y, al superar la cota, se mata el proceso. Tres hilos harían lo mismo con más piezas.
+  2. **Verificación.** El código entra por un fichero temporal, así que nadie escribe en un pipe y no puede haber bloqueo por un `stdin` lleno. El plazo es común a los dos flujos. Sin bloqueos.
   3. **Implementación.**
      - `SubprocessPythonSandbox(..., max_output_bytes: int = 65_536)` (`ValueError` si es menor que 1).
-     - `subprocess.Popen` con tres pipes; un hilo escribe el código en `stdin` y dos hilos leen `stdout` y `stderr` con cota.
+     - `subprocess.Popen` con `stdout` y `stderr` en pipes y el código en un `tempfile.TemporaryFile` como `stdin` (leer no lo limita `RLIMIT_FSIZE`); un bucle de `selectors` lee los dos pipes con `os.read` y un plazo común.
      - Al superar la cota: `proc.kill()` y resultado `SandboxExecutionResult(False, <prefijo>, "SANDBOX_OUTPUT_LIMIT_EXCEEDED", -3)`.
      - El tiempo límite se mantiene con `proc.wait(timeout)` y el código `-2`.
   4. **Tests.**
@@ -403,6 +419,7 @@ Convenciones:
      - `test_p08_sandbox_small_output_is_unchanged`.
      - **Aceptación:** `pytest tests/test_plan_01.py -k p08` pasa en 3.14 y 3.12, y siguen pasando los tests de sandbox de las auditorías 01 y 02.
   5. **Documentación.** README y `claude.md` (`sandbox.py`): «The parent reads at most `max_output_bytes` (65,536) per stream; beyond that the child is killed and the result is `SANDBOX_OUTPUT_LIMIT_EXCEEDED`.»
+  - **Cierre.** Verificado con `P8-salida-acotada`, `P8-salida-pequena-igual` y `P8-timeout-conservado`, en 3.14 y 3.12. Se cayeron los tres hilos: un bucle de `selectors` basta. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 #### P9. El sandbox no aísla la red, y puede hacerlo con la librería estándar
@@ -423,6 +440,7 @@ Convenciones:
      - La rama de fallo en cerrado (código 125) no tiene una forma portable de provocarse sin privilegios; queda en el registro §10 y se verifica por lectura.
      - **Aceptación:** `pytest tests/test_plan_01.py -k p09` pasa.
   5. **Documentación.** README (tabla de amenazas) y `claude.md`: «With `isolate_network=True` the child runs in its own user and network namespaces (`os.unshare`, Linux); if they cannot be created it exits with 125. Filesystem-read isolation comes from the deployment layer.»
+  - **Cierre.** Verificado con `P9-sin-aislar` (`Errno 111`), `P9-aislado` (`Errno 101`) y `P9-aislado-sigue-ejecutando`, en 3.14 y 3.12. No se cayó nada. Queda sin test la rama de fallo en cerrado (§10).
 - **Estado:** AMPLIADO
 
 #### P10. Un efecto externo puede duplicarse si el proceso cae entre ejecutarlo y registrarlo
@@ -436,14 +454,16 @@ Convenciones:
   2. **Verificación.** Un registro por proceso; el estado en memoria se reconstruye al abrir. Sin bloqueos.
   3. **Implementación** (en `sinks.py`).
      - `derive_action_id(run_id: str, node_id: str, artifact_version: int, tool_call_index: int) -> str` (SHA-256).
-     - `class IdempotentActionLog` sobre un `WriteAheadLogSink`: `state(action_id) -> Literal["absent", "prepared", "committed"]` y `execute(action_id, effect: Callable[[str], None]) -> bool`.
-     - `execute` devuelve `True` solo si ejecutó el efecto en esa llamada: escribe `PREPARED`, llama al efecto con el `action_id` y escribe `COMMITTED`. Si el estado no es `absent`, no ejecuta.
+     - `class IdempotentActionLog` sobre un `WriteAheadLogSink`: `state(action_id) -> Literal["absent", "prepared", "committed"]` `execute(action_id, effect: Callable[[str], None]) -> bool` y `resolve(action_id, committed: bool) -> None`.
+     - `execute` devuelve `True` solo si ejecutó el efecto en esa llamada: escribe `PREPARED`, llama al efecto con el `action_id` y escribe `COMMITTED`. Si el estado no es `absent`, no ejecuta. Si el efecto lanza, la acción queda `prepared` y la excepción se propaga.
+     - `resolve` cierra una acción `prepared`: la marca `committed` o la devuelve a `absent`, con un registro `RESOLVED` en el WAL. Es la salida del operador o del harness; sin ella, una acción en duda quedaría bloqueada para siempre.
   4. **Tests.**
      - `test_p10_action_runs_once_across_restarts`.
      - `test_p10_crash_before_record_does_not_repeat_effect`: el efecto se ejecuta, se simula la caída antes de `COMMITTED` (el efecto lanza después de anotar su llamada), se reabre el registro y la segunda llamada no ejecuta; el estado es `prepared`.
-     - `test_p10_action_id_is_deterministic`.
+     - `test_p10_action_id_is_deterministic` y `test_p10_prepared_action_can_be_resolved`.
      - **Aceptación:** `pytest tests/test_plan_01.py -k p10` pasa.
   5. **Documentación.** README (garantía 3) y `claude.md` Layer 4: «`IdempotentActionLog` records `PREPARED` and `COMMITTED` per `action_id` in a WAL: an external effect runs at most once across restarts, and an action left `prepared` is reported instead of repeated.»
+  - **Cierre.** Verificado por lectura de `sinks.py` y de la regla de dependencias, que prohíbe a Assiah importar Yetzirah. Apareció `resolve`. Sin prototipo. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 #### P11. Un escritor vivo adopta una última trama falsificada y encadena encima
@@ -461,6 +481,7 @@ Convenciones:
      - Siguen pasando `test_p03_*` de la auditoría 01 y el multi-escritor de `test_final_audit.py`.
      - **Aceptación:** `pytest tests/test_plan_01.py -k p11` pasa y `pytest` completo pasa.
   5. **Documentación.** En README y `claude.md`, «Appends trust the last frame's digest in O(1)» pasa a: «Before appending, the last frame is verified against its predecessor in O(1); full chain verification runs on open and in `recover_batches()`.»
+  - **Cierre.** Verificado con `P11-cola-falsa`, `P11-multiescritor-legitimo` y `P11-lineas-mayores-que-el-bloque`, con los 128 tests actuales en verde. No se cayó nada. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 #### P12. La verificación del WAL acepta números de secuencia no contiguos
@@ -475,6 +496,7 @@ Convenciones:
   3. **Implementación.** En `_scan_locked`, tras parsear: si `parsed[0] != count + 1`, `WalIntegrityError`.
   4. **Tests.** `test_p12_non_contiguous_lsn_is_rejected` (escenario S2). **Aceptación:** `pytest tests/test_plan_01.py -k p12` pasa y `pytest` completo pasa.
   5. **Documentación.** `claude.md` Layer 4: «Frames are numbered contiguously from 1; a gap fails verification.»
+  - **Cierre.** Verificado con `P12-lsn-no-contiguo` y `P12-compactacion-sigue-valida`. No se cayó nada. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 ### 6.4 Grafo (Fase 4)
@@ -491,6 +513,7 @@ Convenciones:
   3. **Implementación.** En `axioms.py`: `validate_flow_graph(forward: Mapping[str, Collection[str]], returns: Mapping[str, Collection[str]] | None = None) -> tuple[str, ...]`. Devuelve los errores (tupla vacía si es válido): dependencia desconocida, ciclo en las aristas de avance y arista de retorno cuyo destino no es ancestro del origen.
   4. **Tests.** `test_p13_flow_graph_rejects_cycles`, `test_p13_flow_graph_rejects_unknown_dependencies`, `test_p13_return_edge_must_target_ancestor`, `test_p13_valid_flow_graph_has_no_errors`. **Aceptación:** `pytest tests/test_plan_01.py -k p13` pasa.
   5. **Documentación.** `claude.md` Layer 1: «`validate_flow_graph()` checks a work graph: known dependencies, acyclic forward edges and return edges that target an ancestor.»
+  - **Cierre.** Verificado con `P13-ciclo`, `P13-desconocida`, `P13-retorno-no-ancestro` y `P13-valido`. No se cayó nada. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 #### P14. No hay ejecución de flujos de varios nodos con salidas aisladas
@@ -503,7 +526,7 @@ Convenciones:
   1. **Challenge.** Cada nodo produce un único artefacto con su propio identificador, así que dos nodos nunca escriben en el mismo sitio y no hace falta fusionar. El `RunContract` (la tríada) entra una vez al construir el grafo y todos los nodos reciben el mismo objeto sellado.
   2. **Verificación.** El módulo solo importa Atziluth, Briah y la librería estándar; el test de dependencias recorre `yetzirah/*.py` y lo cubre sin cambios ([test_architecture.py:33](../../tests/test_architecture.py#L33)). Sin bloqueos.
   3. **Implementación.**
-     - En `contracts.py`: `NodeStatus(StrEnum)` (`PENDING`, `READY`, `RUNNING`, `VALID`, `NEEDS_REVALIDATION`, `BLOCKED`, `FAILED`) y `ArtifactEnvelope(Generic[T])` con `artifact_id`, `version`, `payload`, `content_hash` y `depends_on: tuple[tuple[str, int], ...]`.
+     - En `axioms.py`: `NodeStatus(StrEnum)` (`PENDING`, `VALID`, `NEEDS_REVALIDATION`, `BLOCKED`, `FAILED`; sin `READY` ni `RUNNING`, que nadie podría observar). En `contracts.py`: `ArtifactEnvelope(Generic[T])` con `artifact_id`, `version`, `payload`, `content_hash` y `depends_on: tuple[tuple[str, int], ...]`.
      - Módulo nuevo `src/sfa/yetzirah/graph.py`:
        - `NodeResult(payload, defects=(), invalidate=(), checks=())`.
        - `GraphNode(node_id, run, depends_on=(), produces=object, may_invalidate=())`, donde `run(contract, inputs, feedback)` recibe el contrato, los artefactos de sus dependencias y los defectos que motivaron su reejecución.
@@ -511,13 +534,17 @@ Convenciones:
        - `run() -> GraphRunResult` ejecuta por oleadas: son ejecutables los nodos cuyas dependencias están en `VALID`; cada oleada corre en un `ThreadPoolExecutor` y sus resultados se aplican en orden de `node_id`.
        - Al aceptar un nodo: versión + 1, `content_hash = sha256(repr(payload))`, `depends_on` con las versiones vigentes de sus dependencias, y comprobación de `isinstance(payload, node.produces)`.
        - Un defecto bloqueante deja el nodo en `BLOCKED` y el grafo termina con `LoopStatus.BLOCKED`.
+       - Un nodo que lanza una excepción produce el defecto `NODE_ERROR` y el grafo termina con `LoopStatus.REJECTED`.
+       - Si una invalidación de la misma oleada deja obsoletas las entradas de un resultado, ese resultado se descarta y el nodo se reejecuta.
+       - Si el contrato declara `artifacts`, cada `node_id` tiene que estar en él (`UNDECLARED_ARTIFACT`).
   4. **Tests.**
      - `test_p14_independent_branches_run_in_the_same_wave` (con una barrera de dos hilos: si no corren a la vez, vence el tiempo).
-     - `test_p14_downstream_receives_versioned_inputs`, `test_p14_blocking_defect_stops_the_graph`, `test_p14_payload_type_is_checked`.
+     - `test_p14_downstream_receives_versioned_inputs`, `test_p14_blocking_defect_stops_the_graph`, `test_p14_payload_type_is_checked`, `test_p14_node_exception_becomes_defect`, `test_p14_undeclared_artifact_is_rejected`.
      - `test_p14_all_nodes_see_the_same_sealed_contract`.
      - `test_p14_graph_module_respects_dependency_rule`.
      - **Aceptación:** `pytest tests/test_plan_01.py -k p14` pasa.
   5. **Documentación.** README (tabla de mundos y sección nueva «Work graphs») y `claude.md` Layer 3: «`SephiroticGraphRuntime` runs a validated work graph in waves: a node runs when all its dependencies are valid, independent nodes run in parallel, and every node writes one versioned artifact with its lineage.»
+  - **Cierre.** Verificado con `P14-misma-oleada`, `P14-contrato-sellado-unico`, `P14-bloqueante` y `P14-tipo-de-payload`. Se cayeron los estados `READY` y `RUNNING`. Aparecieron el descarte de resultados obsoletos y `NODE_ERROR`. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 #### P15. Un fallo detectado aguas abajo obliga a rehacerlo todo
@@ -541,6 +568,7 @@ Convenciones:
      - `test_p15_undeclared_return_edge_is_rejected`.
      - **Aceptación:** `pytest tests/test_plan_01.py -k p15` pasa.
   5. **Documentación.** README («Work graphs») y `claude.md`: «A verifier can invalidate a declared ancestor: only that node and its transitive dependents are re-run, sibling branches keep their artifacts, and rewinds are bounded by `max_graph_rewinds`.»
+  - **Cierre.** Verificado con `P15-invalidacion-selectiva` (la rama hermana queda en v1 con una ejecución), `P15-feedback`, `P15-rondas-acotadas` y `P15-retorno-no-declarado`. No se cayó nada. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 #### P16. No hay paquete de aprobación antes de un efecto irreversible
@@ -554,7 +582,7 @@ Convenciones:
   2. **Verificación.** Sin bloqueos.
   3. **Implementación.**
      - En `contracts.py`: `ApprovalPackage(Generic[T])` con `contract_hash`, `artifact: ArtifactEnvelope[T]`, `lineage: tuple[tuple[str, int, str], ...]` (identificador, versión y hash de cada ancestro), `limitations: tuple[StructuredDefect, ...]`, `checks_passed: tuple[str, ...]` y `requires_human_approval: bool`.
-     - En `graph.py`: `approval_package(node_id) -> ApprovalPackage[object]`. Lanza `ValueError` si el nodo o algún ancestro no está en `VALID`, o si el `depends_on` de algún artefacto del linaje no coincide con la versión vigente (`GRAPH_STALE_VERSION`).
+     - En `graph.py`: `approval_package(node_id) -> ApprovalPackage[object]`. Lanza `ValueError("GRAPH_STALE_VERSION: …")` si el nodo o algún ancestro no está en `VALID`. Como la invalidación es transitiva, un artefacto `VALID` nunca depende de una versión superada, y comprobar el estado de cada miembro del linaje basta.
      - `GraphRunResult.package` lleva el paquete del último nodo cuando el grafo termina en `ACCEPTED`.
   4. **Tests.**
      - `test_p16_approval_package_carries_exact_lineage`.
@@ -562,6 +590,7 @@ Convenciones:
      - `test_p16_non_blocking_defects_are_listed_as_limitations`.
      - **Aceptación:** `pytest tests/test_plan_01.py -k "p16_approval or p16_package or p16_non_blocking"` pasa.
   5. **Documentación.** README («Work graphs») y `claude.md` Layer 2: «`ApprovalPackage` is Yesod's projection of a graph: the final artifact, its exact version lineage, non-blocking limitations and the checks passed. It is refused when any artifact depends on a superseded version.»
+  - **Cierre.** Verificado con `P16-linaje-exacto` y `P16-rechazado-tras-invalidar`. Se cayó la comparación de versiones dentro del paquete: era inalcanzable. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 #### P17. Falta un ejemplo ejecutable del flujo completo
@@ -580,6 +609,7 @@ Convenciones:
      - Publicación en Maljút a través de `IdempotentActionLog`, con el `ApprovalPackage` impreso.
   4. **Tests.** Se añade a `tests/test_examples.py`: `test_ex07_selective_invalidation_and_approval_package` (la rama `challenge` queda en `v1`, `discover` en `v2`, y el paquete cita ambas). **Aceptación:** ese test pasa y el script termina con `exit=0`.
   5. **Documentación.** README (estructura del repositorio y bloque de ejemplos): se añade la línea de `ex07`.
+  - **Cierre.** Verificado que todas las piezas que usa existen en los prototipos. El ejemplo se escribe al implementar. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 ### 6.5 Traza y evaluación (Fase 5)
@@ -594,7 +624,7 @@ Convenciones:
   1. **Challenge.** El motor no gana otro *hook*: su `DispatchOutcome` ya lleva `defect_history` (P2). La traza la emite quien conoce el contrato y los artefactos, que es el grafo.
   2. **Verificación.** Sin bloqueos.
   3. **Implementación.**
-     - En `axioms.py`: `ControllerDecision(StrEnum)` (`CONTINUE_REPAIR`, `ACCEPT`, `BLOCK`, `STALL_ABORT`, `EXHAUST`, `INVALIDATE_UPSTREAM`) y `FailureLayer(StrEnum)` (`HARNESS_SCOPE`, `HARNESS_PERMISSION`, `LOOP_VALIDATION`, `LOOP_STALL`, `GRAPH_DEPENDENCY`, `GRAPH_STALE_VERSION`).
+     - En `axioms.py`: `ControllerDecision(StrEnum)` (`CONTINUE_REPAIR`, `ACCEPT`, `BLOCK`, `STALL_ABORT`, `EXHAUST`, `REJECT`, `INVALIDATE_UPSTREAM`) y `FailureLayer(StrEnum)` (`HARNESS_SCOPE`, `HARNESS_PERMISSION`, `LOOP_VALIDATION`, `LOOP_STALL`, `GRAPH_DEPENDENCY`, `GRAPH_STALE_VERSION`).
      - En `contracts.py`: `DecisionTraceRecord` con `contract_hash`, `node_id`, `input_artifacts`, `proposed_action`, `executed_operation`, `verdict`, `defects`, `decision` y `failure_layer`; `to_json()`; y `classify_failure_layer(decision, defects) -> FailureLayer | None`, por código de defecto.
      - `SephiroticGraphRuntime` gana el parámetro `trace_sink: Callable[[DecisionTraceRecord], None] | None = None` y lo llama por cada resultado de nodo.
   4. **Tests.**
@@ -602,6 +632,7 @@ Convenciones:
      - `test_p18_failure_layer_is_classified` (un caso por capa).
      - **Aceptación:** `pytest tests/test_plan_01.py -k p18` pasa.
   5. **Documentación.** `claude.md` Layer 2 y Layer 3: «Every graph decision emits a `DecisionTraceRecord` (contract hash, input artifacts, proposed and executed operation, verdict, defects, controller decision and responsible layer), serializable as JSONL.»
+  - **Cierre.** Verificado con `P18-traza`, `P18-jsonl` y `P18-capas`. Apareció la decisión `REJECT`, necesaria para un nodo que falla sin bloquear. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 #### P19. No hay evaluación del sistema por escenarios
@@ -618,6 +649,7 @@ Convenciones:
      - Métricas: `quality`, `efficiency` (ejecuciones de nodo por artefacto aceptado), `recovery`, `integrity` (aceptaciones falsas, rechazos falsos y violaciones bloqueadas) y `reliability` (efectos duplicados).
   4. **Tests.** `tests/test_workflow_regression.py`, un test por escenario y `test_workflow_metrics_have_no_false_accepts_or_duplicates`. **Aceptación:** `pytest tests/test_workflow_regression.py` pasa y `python benchmarks/eval_workflows.py` termina con `exit=0`.
   5. **Documentación.** README (bloque de verificación): se añade `python benchmarks/eval_workflows.py`.
+  - **Cierre.** Verificado por diseño sobre el grafo prototipado: los cinco escenarios se expresan con `build_pipeline` y un corpus distinto. Sin prototipo propio. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 ---
@@ -638,6 +670,7 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
   3. **Implementación.** En `ToolCall`: `arguments: Mapping[str, object]` y `__post_init__` con `object.__setattr__(self, "arguments", MappingProxyType(dict(self.arguments)))`.
   4. **Tests.** `test_p20_approved_plan_arguments_cannot_be_mutated` (escenario S5) y `test_p20_tool_call_still_compares_with_dicts`. **Aceptación:** `pytest tests/test_plan_01.py -k p20` pasa y `pytest` completo pasa.
   5. **Documentación.** `claude.md` (`models.py`): «`ToolCall.arguments` is a read-only mapping (shallow freeze).»
+  - **Cierre.** Verificado con `P20-argumentos-solo-lectura` y con los 128 tests actuales en verde con los argumentos congelados. No se cayó nada. Queda documentado que la congelación es superficial.
 - **Estado:** AMPLIADO
 
 #### P21. La respuesta HTTP del planificador se lee entera, sin cota
@@ -649,9 +682,10 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
 - **Ampliación:**
   1. **Challenge.** `HttpPostFn` tiene una firma de cuatro argumentos que usan los tests; la cota va como constante de módulo para no cambiarla.
   2. **Verificación.** Sin bloqueos.
-  3. **Implementación.** `MAX_HTTP_RESPONSE_BYTES: Final = 4 * 1024 * 1024`; `raw = resp.read(MAX_HTTP_RESPONSE_BYTES + 1)` y, si la supera, `LLMTransportError("Respuesta HTTP mayor que …")`.
-  4. **Tests.** `test_p21_http_response_is_bounded`: un `http.server` local de la librería estándar devuelve un cuerpo mayor que la cota. **Aceptación:** `pytest tests/test_plan_01.py -k p21` pasa.
+  3. **Implementación.** `MAX_HTTP_RESPONSE_BYTES: Final = 4 * 1024 * 1024`; `raw = resp.read(MAX_HTTP_RESPONSE_BYTES + 1)` y, si la supera, `LLMTransportError("Respuesta HTTP mayor que …")`. El cuerpo de un error HTTP (`exc.read()`, [adapters.py:31](../../src/sfa_ai/adapters.py#L31)) se lee con la misma cota.
+  4. **Tests.** `test_p21_http_response_is_bounded`: un `http.server` local de la librería estándar devuelve un cuerpo mayor que la cota; `test_p21_http_error_body_is_bounded` cubre la rama de error. **Aceptación:** `pytest tests/test_plan_01.py -k p21` pasa.
   5. **Documentación.** `claude.md` (`adapters.py`): «HTTP responses are read up to `MAX_HTTP_RESPONSE_BYTES`.»
+  - **Cierre.** Verificado por lectura de `_default_http_post`. Apareció la segunda lectura sin cota, la del cuerpo de error. Sin prototipo. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 #### P22. Un fallo de la compensación oculta el fallo original de Maljút
@@ -666,6 +700,7 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
   3. **Implementación.** En `_materialize_candidate`: capturar `as exc`; llamar a la compensación dentro de un `try`; si lanza, `exc.add_note(f"compensation failed: {comp!r}")`; relanzar `exc`.
   4. **Tests.** `test_p22_compensation_failure_keeps_original_error`. **Aceptación:** `pytest tests/test_plan_01.py -k p22_compensation` pasa.
   5. **Documentación.** Ninguna: el contrato documentado («the caller compensates») no cambia.
+  - **Cierre.** Verificado con la sonda S8 y la lectura de `_materialize_candidate`. No se cayó nada. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 #### P23. Un consumidor de `ZeroGCBuffer` puede crear un fichero de lock nuevo si el creador ya cerró
@@ -680,6 +715,7 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
   3. **Implementación.** `mode = "a+b" if create else "r+b"`; ante `FileNotFoundError`, `self._shm.close()` y relanzar.
   4. **Tests.** `test_p23_consumer_fails_without_owner_lock_file`. **Aceptación:** `pytest tests/test_plan_01.py -k p23` pasa, y `test_p14_*` y `test_p15_*` de la auditoría 01 siguen pasando.
   5. **Documentación.** `claude.md` §3.3: «A consumer attaches only while the creator's lock file exists.»
+  - **Cierre.** Verificado por lectura del constructor de `ZeroGCBuffer`: el creador abre el lock antes de que pueda adjuntarse nadie. No se cayó nada. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 #### P24. La documentación llama «bounded» a una compactación que carga toda la instantánea en memoria
@@ -694,6 +730,7 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
   3. **Implementación.** Ninguna de código.
   4. **Tests.** **Aceptación:** `grep -c "bounded chunked compaction" README.md claude.md` devuelve 0 en los dos.
   5. **Documentación.** «bounded chunked compaction» pasa a «compaction into frames of at most `chunk_size` records (the snapshot is held in memory)».
+  - **Cierre.** Verificado con `grep` en README y `claude.md`. Se cayó cambiar el código: no compra nada. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 #### P25. `ipc_lock()` no tiene ningún uso fuera de los tests
@@ -708,6 +745,7 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
   3. **Implementación.** En `ex03`, `run_shared_reader()`: el proceso principal crea el buffer y lanza con `subprocess` un lector que se adjunta con `create=False`, suma una celda bajo `ipc_lock()` y termina; el principal comprueba el valor.
   4. **Tests.** `test_ex03_shares_buffer_across_processes` en `tests/test_examples.py`. **Aceptación:** ese test pasa y `python examples/ex03_zero_gc_game_loop/main.py` termina con `exit=0`.
   5. **Documentación.** README (línea de `ex03`): «…and cross-process sharing with `ipc_lock()`».
+  - **Cierre.** Verificado por lectura de `ex03` y del sello de la auditoría 01. No se cayó nada. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 #### P26. La documentación del flujo omite que Jésed lee el estado de Tiféret
@@ -722,6 +760,7 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
   3. **Implementación.** Ninguna de código.
   4. **Tests.** **Aceptación:** `grep -c "previous cycle" README.md` devuelve al menos 1.
   5. **Documentación.** README («Descending flow»): «Jesed receives, with the intent, the state Tiferet published in the previous cycle: it is the input of the cycle, not one of its channels.»
+  - **Cierre.** Verificado con la sonda S12 y con la decisión del titular en la auditoría 01 (punto 16, opción a). No se cayó nada. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 ### 7.1 Pendientes que no puede cerrar el agente
@@ -732,6 +771,13 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
 - **Sesgo:** optimista.
 - **Falsación:** que el gate completo pase en Windows.
 - **Remedio:** ejecutar el gate en una máquina Windows.
+- **Ampliación:**
+  1. **Challenge.** Hay dos salidas: ejecutar el gate en Windows, o declarar el proyecto solo POSIX y retirar las ramas `msvcrt`. Emular Windows desde Linux solo cubre la traducción de fin de línea (ya hecha con `_pyio` en la auditoría 01), no `msvcrt.locking`.
+  2. **Verificación.** `BLOQUEO:` falta la máquina o la decisión.
+  3. **Implementación.** Si se ejecuta en Windows: se corrige lo que falle y se retiran los `pragma: no cover`. Si se declara solo POSIX: se borran las ramas `win32` de `engine.py` y `sinks.py`.
+  4. **Tests.** **Aceptación:** el gate completo pasa en Windows; o, en la segunda salida, `grep -rc msvcrt src/` devuelve 0 en todos los ficheros.
+  5. **Documentación.** La frase de plataformas del README y la regla 5 de `claude.md` §3 dirán lo que se haya verificado.
+  - **Cierre.** Verificado contra el registro de la auditoría 01 y contra el código citado. El punto queda en `BLOQUEO` hasta que el titular decida o aporte el material.
 - **Estado:** BLOQUEO: falta una máquina o un *runner* Windows. Lo resuelve ejecutar allí `mypy src tests examples benchmarks && ruff check . && pytest -v`, o la decisión del titular de declarar el proyecto solo POSIX y retirar esas ramas.
 
 #### P28. Los vectores SQL de PostgreSQL y MySQL solo están razonados, no ejecutados
@@ -740,6 +786,13 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
 - **Sesgo:** optimista.
 - **Falsación:** que cada vector se comporte en el motor real como describe la auditoría.
 - **Remedio:** ejecutarlos contra los dos motores.
+- **Ampliación:**
+  1. **Challenge.** Hay dos salidas: ejecutar cada vector contra PostgreSQL y MySQL reales, o limitar la garantía documentada a SQLite, que es el único motor ejecutado.
+  2. **Verificación.** `BLOQUEO:` faltan los servidores o la decisión.
+  3. **Implementación.** Con servidores: un test parametrizado por motor que se salta si no hay conexión. Sin ellos: solo documentación.
+  4. **Tests.** **Aceptación:** cada vector de `_SQL_BYPASSES` lee una tabla no autorizada en el motor real (el vector existe) y el guard lo rechaza; o la tabla de amenazas del README nombra SQLite como único motor verificado.
+  5. **Documentación.** Tabla de amenazas del README y `claude.md` (`guardrails.py`).
+  - **Cierre.** Verificado contra el registro de la auditoría 01 y contra el código citado. El punto queda en `BLOQUEO` hasta que el titular decida o aporte el material.
 - **Estado:** BLOQUEO: faltan servidores PostgreSQL y MySQL de prueba. Lo resuelve disponer de ellos, o la decisión del titular de limitar la garantía documentada a SQLite.
 
 #### P29. El modelo por defecto del planificador no se ha verificado contra la API
@@ -748,6 +801,13 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
 - **Sesgo:** optimista.
 - **Falsación:** que una llamada real con esos valores devuelva un plan.
 - **Remedio:** una llamada real, o un valor por defecto confirmado por el titular.
+- **Ampliación:**
+  1. **Challenge.** Hay dos salidas: una llamada real que confirme el modelo y los valores de `reasoning.effort`, o que el titular confirme el nombre. Quitar el valor por defecto rompería `build_gpt61_sol_planner` y sus tests.
+  2. **Verificación.** `BLOQUEO:` hace falta una clave de API y permiso para una llamada de pago, o la confirmación del titular.
+  3. **Implementación.** Si la llamada falla: se cambia el valor por defecto de `LLMConfig.model` por el que indique el titular.
+  4. **Tests.** **Aceptación:** `python examples/ex05_gpt61_sol_reconciliation/main.py --live` devuelve un plan.
+  5. **Documentación.** El arranque rápido del README, si cambia el modelo.
+  - **Cierre.** Verificado contra el registro de la auditoría 01 y contra el código citado. El punto queda en `BLOQUEO` hasta que el titular decida o aporte el material.
 - **Estado:** BLOQUEO: requiere una clave de API del titular y su permiso para una llamada de pago, o que confirme el nombre del modelo.
 
 #### P30. El plan se titula v1.2 y el paquete declara 1.1.0
@@ -756,6 +816,13 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
 - **Sesgo:** neutro.
 - **Falsación:** —
 - **Remedio:** decidir el número de versión y cuándo se sube.
+- **Ampliación:**
+  1. **Challenge.** Hay dos salidas: subir a 1.2.0 al sellar este plan, o publicar la integración dentro de 1.1.0.
+  2. **Verificación.** `BLOQUEO:` decisión del titular.
+  3. **Implementación.** Si se sube: `pyproject.toml`, `CITATION.cff` (versión y fecha), la línea ROLE de `claude.md`, la cita BibTeX del README y el nombre del whitepaper con `git mv`.
+  4. **Tests.** **Aceptación:** tras subir, `grep -rn "1\.1\.0" pyproject.toml CITATION.cff README.md claude.md` no devuelve nada.
+  5. **Documentación.** Los cuatro ficheros del apartado 3 y el whitepaper.
+  - **Cierre.** Verificado contra el registro de la auditoría 01 y contra el código citado. El punto queda en `BLOQUEO` hasta que el titular decida o aporte el material.
 - **Estado:** BLOQUEO: decisión del titular (versión, fecha de publicación y si el whitepaper cambia de nombre). El P31 deja el whitepaper para después de esta decisión.
 
 ---
@@ -777,6 +844,7 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
      - Whitepaper: los párrafos afectados, cuando el P30 fije la versión.
   4. **Tests.** **Aceptación:** el gate completo pasa en 3.14 y 3.12; los 7 ejemplos y los 2 benchmarks terminan con `exit=0`; `ast.parse` acepta todos los bloques Python del README; y `grep` encuentra en `src/` cada símbolo nuevo citado en README y `claude.md`.
   5. **Documentación.** Es el propio punto.
+  - **Cierre.** Verificado que cada punto aporta su frase de documentación. Queda pendiente el whitepaper, que depende del P30.
 - **Estado:** AMPLIADO
 
 ---
@@ -785,9 +853,10 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
 
 Sin conflictos de fichero ni de dependencia:
 
-**P2 → P1 → P3 → P4 → P11 → P12 → P10 → P5 → P6 → P7 → P8 → P9 → P13 → P14 → P15 → P16 → P18 → P17 → P19 → P20 → P21 → P22 → P23 → P24 → P25 → P26 → P31.**
+**P2 → P3 → P4 → P1 → P11 → P12 → P10 → P5 → P6 → P7 → P8 → P9 → P13 → P14 → P15 → P16 → P18 → P17 → P19 → P20 → P21 → P22 → P23 → P24 → P25 → P26 → P31.**
 
 - P2 va primero porque `StructuredDefect` y `LoopStatus` los usan P1, P3, P4, P5 y todo el grafo.
+- P1 va después del P3 porque `SwarmOrchestrator.from_contract` activa `stall_patience`.
 - P8 y P9 tocan el mismo runner; P23 va antes que P25; P17 necesita P1, P3, P10 y P13 a P16; P19 necesita P17.
 - Los puntos P27 a P30 están en `BLOQUEO` y no impiden implementar el resto: ninguno de los otros depende de ellos, salvo la parte del whitepaper del P31.
 
@@ -803,6 +872,8 @@ Cada test nuevo se verifica por reversión real antes de dar su punto por cerrad
 - Que PostgreSQL y MySQL se comporten con los vectores SQL como describe la auditoría 01 (P28).
 - Que `gpt-6.1-sol` y los valores `xhigh` y `max` de `reasoning.effort` existan en la API (P29).
 - Que un Guevurá no determinista no exista entre los usuarios del motor: el corte por estancamiento del P3 usa la huella de defectos y da por hecho que el mismo candidato produce el mismo veredicto.
+- El coste de la segunda validación del P4 en el enjambre (una por commit, porque `_record_approved_plan` devuelve un objeto nuevo). Se contaron 3 revalidaciones en los escenarios; no se midió su tiempo.
+- Los puntos P5, P6, P10, P21, P22, P23 y P25 están verificados por lectura del código, sin prototipo: son código nuevo o cambios de una línea. P17 y P19 están diseñados sobre el grafo prototipado, sin prototipo propio.
 
 ## 11. Afirmaciones que se cayeron al contrastar el plan con el código
 
@@ -817,3 +888,26 @@ Cada test nuevo se verifica por reversión real antes de dar su punto por cerrad
 - **«El corte por estancamiento rompería varios tests existentes»** (predicción del agente). Falso: afecta a 1 (sonda S9). Aun así nace desactivado en el motor.
 - **«El aislamiento de red del sandbox lo tiene que aportar la capa de despliegue»** (auditoría 01, punto 12). Parcialmente falso: la librería estándar lo permite en Linux (sonda S10). Lo resuelve el P9.
 - **«`ToolCall` es inmutable»** (`claude.md`). Falso para sus argumentos (sonda S5). Lo resuelve el P20.
+
+Caídas durante el challenge de ampliación (2026-12-23):
+
+- **«Tres hilos para leer la salida del sandbox»** (primera redacción del P8). Sobran: con el código en un fichero temporal, un único bucle de `selectors` lee los dos pipes. Medido en `proto_plan01.out`.
+- **«El grafo necesita los estados `READY` y `RUNNING`»** (primera redacción del P14). Ningún paso del algoritmo prototipado los usa ni los deja observar.
+- **«El paquete de aprobación compara las versiones de cada dependencia»** (primera redacción del P16). Rama inalcanzable: la invalidación transitiva ya saca del estado `VALID` a todo dependiente. Se comprueba el estado y el rechazo se llama `GRAPH_STALE_VERSION`.
+- **«Una constante `SUPERNAL_TRIAD` en Atziluth»** (primera redacción del P1). Nada la leería.
+- **«Basta con declarar `max_attempts` en el contrato»** (primera redacción del P1). Sin `SwarmOrchestrator.from_contract`, nada lo leería; el mismo defecto que el plan le reprocha a la topología.
+- **«También hay que revalidar `reconcile_concurrent`»** (hipótesis del challenge del P4). Falso: rompería `rollback_plan` (sonda S14).
+- **«El registro idempotente solo necesita `state` y `execute`»** (primera redacción del P10). Sin `resolve`, una acción en duda quedaría bloqueada para siempre.
+- **«La cota HTTP está en una sola lectura»** (primera redacción del P21). Hay dos: el cuerpo normal y el cuerpo de error.
+- **«El escenario de tiempo límite del sandbox»** necesitó tres rondas: los dos primeros programas de prueba los rechazaba el guard AST antes de ejecutarse. Lección: un programa de prueba del sandbox se valida primero contra el guard.
+
+## 12. Bloqueos abiertos
+
+`/challenge-implementar` exige que no quede ninguno. Los cuatro dependen del titular y ninguno condiciona a los otros 27 puntos, salvo la parte del whitepaper del P31.
+
+| Punto | Qué falta | Qué lo resuelve |
+| :-- | :-- | :-- |
+| P27 | Ejecutar el gate en Windows | Una máquina Windows, o declarar el proyecto solo POSIX |
+| P28 | Ejecutar los vectores SQL en PostgreSQL y MySQL | Servidores de prueba, o limitar la garantía a SQLite |
+| P29 | Confirmar el modelo por defecto contra la API | Una llamada real con la clave del titular, o su confirmación |
+| P30 | Número de versión de la integración | Decisión del titular |

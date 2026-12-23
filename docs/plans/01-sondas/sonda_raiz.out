@@ -1,0 +1,2 @@
+[S13] PRED: accepted=False aunque Guevura lo valida (la senal de aceptacion es `is None`) | OBS: (False, 'rejected')
+[S14] PRED: invalido con EMPTY_PENDING_PLAN: revalidar reconcile_concurrent romperia rollback_plan | OBS: (False, ('EMPTY_PENDING_PLAN',))

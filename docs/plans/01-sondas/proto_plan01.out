@@ -1,0 +1,36 @@
+== suite actual con el prototipo aplicado (3.14)
+128 passed in 1.38s
+== suite actual con el prototipo aplicado (3.12)
+128 passed in 1.19s
+== escenarios (3.14)
+[P3-blocked] OK   PRED=('blocked', 0, 1) OBS=('blocked', 0, 1)
+[P3-stalled] OK   PRED=('stalled', 1, 2, 0) OBS=('stalled', 1, 2, 0)
+[P3-stall-off-por-defecto] OK   PRED=('exhausted', 4, 5, 0) OBS=('exhausted', 4, 5, 0)
+[P3-sin-shin] OK   PRED=('rejected', 1) OBS=('rejected', 1)
+[P3-reparado] OK   PRED=('accepted', True, 2, 1) OBS=('accepted', True, 2, 1)
+[P3-daat] OK   PRED=('ODD', 'value') OBS=('ODD', 'value')
+[P2-heredado-no-estanca] OK   PRED='exhausted' OBS='exhausted'
+[P2-heredado-identico-estanca] OK   PRED='stalled' OBS='stalled'
+[P4-on_commit-invalido] OK   PRED=(False, 0, 'rejected') OBS=(False, 0, 'rejected')
+[P4-identidad-una-sola-validacion] OK   PRED=1 OBS=1
+[P11-cola-falsa] OK   PRED=('WalIntegrityError', True) OBS=('WalIntegrityError', True)
+[P11-multiescritor-legitimo] OK   PRED=[1, 2, 3, 3] OBS=[1, 2, 3, 3]
+[P11-lineas-mayores-que-el-bloque] OK   PRED=3 OBS=3
+[P12-lsn-no-contiguo] OK   PRED='WalIntegrityError' OBS='WalIntegrityError'
+[P12-compactacion-sigue-valida] OK   PRED=(['s1', 's2'], 3) OBS=(['s1', 's2'], 3)
+[P8-salida-acotada] OK   PRED=(False, -3, 'SANDBOX_OUTPUT_LIMIT_EXCEEDED', True) OBS=(False, -3, 'SANDBOX_OUTPUT_LIMIT_EXCEEDED', True)
+[P8-salida-pequena-igual] OK   PRED=(True, '13', '', 0) OBS=(True, '13', '', 0)
+[P8-timeout-conservado] OK   PRED=(False, -2, 'SANDBOX_TIMEOUT_EXPIRED') OBS=(False, -2, 'SANDBOX_TIMEOUT_EXPIRED')
+[P9-sin-aislar] OK   PRED=True OBS=True
+[P9-aislado] OK   PRED=True OBS=True
+[P9-aislado-sigue-ejecutando] OK   PRED=(True, '13') OBS=(True, '13')
+[P7-tres-lineas] OK   PRED=(3, True, True) OBS=(3, True, True)
+[P20-argumentos-solo-lectura] OK   PRED=('TypeError', True) OBS=('TypeError', True)
+
+revalidaciones tras on_commit en esta ejecucion: 4 (invalidas: 1)
+python 3.14.5 | os posix
+RESULTADO: todos los escenarios coinciden con su prediccion
+== escenarios (3.12)
+revalidaciones tras on_commit en esta ejecucion: 4 (invalidas: 1)
+python 3.12.3 | os posix
+RESULTADO: todos los escenarios coinciden con su prediccion

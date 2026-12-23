@@ -1,0 +1,26 @@
+== 3.14
+[P1-sellado] OK   PRED=('FrozenInstanceError', True, False) OBS=('FrozenInstanceError', True, False)
+[P1-presupuestos] OK   PRED='ValueError' OBS='ValueError'
+[P13-ciclo] OK   PRED=True OBS=True
+[P13-desconocida] OK   PRED=('UNKNOWN_DEPENDENCY: a -> x',) OBS=('UNKNOWN_DEPENDENCY: a -> x',)
+[P13-retorno-no-ancestro] OK   PRED=('RETURN_NOT_ANCESTOR: a -> b',) OBS=('RETURN_NOT_ANCESTOR: a -> b',)
+[P13-valido] OK   PRED=() OBS=()
+[P14-misma-oleada] OK   PRED=('accepted', 'L+R', (('left', 1), ('right', 1))) OBS=('accepted', 'L+R', (('left', 1), ('right', 1)))
+[P14-contrato-sellado-unico] OK   PRED={'ed749ed01041c15179553beaca2a97c45defe68c77314b25a633c9103a7bf304'} OBS={'ed749ed01041c15179553beaca2a97c45defe68c77314b25a633c9103a7bf304'}
+[P14-bloqueante] OK   PRED=('blocked', (('a', 1), ('b', 0))) OBS=('blocked', (('a', 1), ('b', 0)))
+[P14-tipo-de-payload] OK   PRED=('rejected', 'PAYLOAD_TYPE') OBS=('rejected', 'PAYLOAD_TYPE')
+[P1-artefacto-no-declarado] OK   PRED='UNDECLARED_ARTIFACT: zz' OBS='UNDECLARED_ARTIFACT: zz'
+[P15-invalidacion-selectiva] OK   PRED=('accepted', {'discover': 2, 'challenge': 1, 'synthesize': 2, 'verify': 1}, {'discover': 2, 'challenge': 1, 'synthesize': 2, 'verify': 2}, 1) OBS=('accepted', {'discover': 2, 'challenge': 1, 'synthesize': 2, 'verify': 1}, {'discover': 2, 'challenge': 1, 'synthesize': 2, 'verify': 2}, 1)
+[P15-feedback] OK   PRED=('STALE_SOURCE', 'discover:src-stale') OBS=('STALE_SOURCE', 'discover:src-stale')
+[P16-linaje-exacto] OK   PRED=([('discover', 2), ('challenge', 1), ('synthesize', 2)], ('fresh-sources',), ['LOW_COVERAGE'], True) OBS=([('discover', 2), ('challenge', 1), ('synthesize', 2)], ('fresh-sources',), ['LOW_COVERAGE'], True)
+[P16-rechazado-tras-invalidar] OK   PRED='GRAPH_STALE_VERSION' OBS='GRAPH_STALE_VERSION'
+[P18-traza] OK   PRED=(6, ['accept', 'accept', 'accept', 'invalidate_upstream', 'accept', 'accept', 'accept'], 'graph_dependency') OBS=(6, ['accept', 'accept', 'accept', 'invalidate_upstream', 'accept', 'accept', 'accept'], 'graph_dependency')
+[P18-jsonl] OK   PRED=True OBS=True
+[P15-rondas-acotadas] OK   PRED=('exhausted', 3, 3) OBS=('exhausted', 3, 3)
+[P15-retorno-no-declarado] OK   PRED=('rejected', 'UNDECLARED_RETURN_EDGE') OBS=('rejected', 'UNDECLARED_RETURN_EDGE')
+[P18-capas] OK   PRED=['harness_permission', 'harness_scope', 'graph_stale_version', 'loop_stall', 'loop_validation', None] OBS=['harness_permission', 'harness_scope', 'graph_stale_version', 'loop_stall', 'loop_validation', None]
+python 3.14.5
+RESULTADO: todos los escenarios coinciden con su prediccion
+== 3.12
+python 3.12.3
+RESULTADO: todos los escenarios coinciden con su prediccion
