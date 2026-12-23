@@ -1,4 +1,4 @@
-commit: c9710c3ce4ed05a3a18c5f98207535d015858ed7
+commit: bf419d79d9a89ece4bba6c378e2e1d39ecb245b1
 platform: nt win32 Windows-11-10.0.26300-SP0
 ===== python --version =====
 Python 3.13.14
@@ -13,7 +13,7 @@ All checks passed!
 platform win32 -- Python 3.13.14, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\ealco\vscode_projs\sephirotic_flow_architecture\.venv\Scripts\python.exe
 rootdir: C:\Users\ealco\vscode_projs\sephirotic_flow_architecture
 configfile: pyproject.toml
-collecting ... collected 237 items
+collecting ... collected 238 items
 
 tests/test_ai_adapters.py::test_gpt61_sol_payload_respects_responses_api_spec PASSED [  0%]
 tests/test_ai_adapters.py::test_gpt61_sol_end_to_end_reconciliation_with_swarm PASSED [  0%]
@@ -33,7 +33,7 @@ tests/test_architecture.py::test_rota_algebraic_roundtrip_with_colons_and_commas
 tests/test_architecture.py::test_engine_undo_and_redo_cycle PASSED       [  6%]
 tests/test_architecture.py::test_causal_commit_order_and_write_ahead_atomicity_with_maljut PASSED [  7%]
 tests/test_architecture.py::test_legitimate_datetime_and_decimal_pass_while_dos_and_sql_tricks_fail PASSED [  7%]
-tests/test_architecture.py::test_wal_truncates_corrupt_tail_so_subsequent_writes_recover PASSED [  8%]
+tests/test_architecture.py::test_wal_truncates_corrupt_tail_so_subsequent_writes_recover PASSED [  7%]
 tests/test_architecture.py::test_undo_and_redo_preserve_history_if_before_commit_fails PASSED [  8%]
 tests/test_architecture.py::test_zerogc_slice_typed_releases_cast_views_cleanly PASSED [  8%]
 tests/test_architecture.py::test_blocks_mutual_recursion_comprehension_nesting_huge_range_and_backslash_sql PASSED [  9%]
@@ -52,7 +52,7 @@ tests/test_audit_2026_11_25.py::test_p02_corrupt_complete_line_raises PASSED [ 1
 tests/test_audit_2026_11_25.py::test_p03_foreign_torn_tail_is_truncated_before_append PASSED [ 14%]
 tests/test_audit_2026_11_25.py::test_p03_torn_tail_longer_than_read_block_is_truncated PASSED [ 15%]
 tests/test_audit_2026_11_25.py::test_p04_head_detects_tail_truncation PASSED [ 15%]
-tests/test_audit_2026_11_25.py::test_p05_wal_survives_windows_newline_translation PASSED [ 16%]
+tests/test_audit_2026_11_25.py::test_p05_wal_survives_windows_newline_translation PASSED [ 15%]
 tests/test_audit_2026_11_25.py::test_p06_rota_violation_raises_before_side_effects PASSED [ 16%]
 tests/test_audit_2026_11_25.py::test_p06_failed_materialization_leaves_state_unpublished PASSED [ 16%]
 tests/test_audit_2026_11_25.py::test_p16_descending_flow_follows_tree_order PASSED [ 17%]
@@ -71,181 +71,182 @@ tests/test_audit_2026_11_25.py::test_p10_sql_guard_blocks_from_clause_bypasses[S
 tests/test_audit_2026_11_25.py::test_p10_sql_guard_blocks_from_clause_bypasses[SELECT * FROM users WHERE id IN (SELECT uid FROM secrets)] PASSED [ 22%]
 tests/test_audit_2026_11_25.py::test_p10_sql_guard_blocks_from_clause_bypasses[SELECT * FROM users, secrets] PASSED [ 23%]
 tests/test_audit_2026_11_25.py::test_p10_sql_guard_keeps_legitimate_queries[SELECT a, (b + 1) AS c FROM users] PASSED [ 23%]
-tests/test_audit_2026_11_25.py::test_p10_sql_guard_keeps_legitimate_queries[SELECT extract(year FROM created_at) FROM orders] PASSED [ 24%]
+tests/test_audit_2026_11_25.py::test_p10_sql_guard_keeps_legitimate_queries[SELECT extract(year FROM created_at) FROM orders] PASSED [ 23%]
 tests/test_audit_2026_11_25.py::test_p10_sql_guard_keeps_legitimate_queries[SELECT trim(both ' ' FROM name) FROM users] PASSED [ 24%]
 tests/test_audit_2026_11_25.py::test_p10_sql_guard_keeps_legitimate_queries[SELECT u.id, count(*) FROM users u LEFT JOIN orders o ON o.uid = u.id GROUP BY u.id ORDER BY 2] PASSED [ 24%]
 tests/test_audit_2026_11_25.py::test_p10_sql_guard_keeps_legitimate_queries[WITH recent AS (SELECT * FROM orders) SELECT * FROM recent r JOIN users u ON u.id = r.uid] PASSED [ 25%]
 tests/test_audit_2026_11_25.py::test_p10_sql_guard_keeps_legitimate_queries[SELECT * FROM users -- trailing comment\n] PASSED [ 25%]
 tests/test_audit_2026_11_25.py::test_p10_sql_guard_keeps_legitimate_queries[SELECT id FROM users WHERE name = 'a#b--c'] PASSED [ 26%]
 tests/test_audit_2026_11_25.py::test_p10_sqlite_parenthesized_join_is_blocked PASSED [ 26%]
-tests/test_audit_2026_11_25.py::test_p11_format_width_allocations_are_rejected[x = "%999999999d" % 1] PASSED [ 27%]
+tests/test_audit_2026_11_25.py::test_p11_format_width_allocations_are_rejected[x = "%999999999d" % 1] PASSED [ 26%]
 tests/test_audit_2026_11_25.py::test_p11_format_width_allocations_are_rejected[x = "%(a)999999999d" % {"a": 1}] PASSED [ 27%]
 tests/test_audit_2026_11_25.py::test_p11_format_width_allocations_are_rejected[x = f"{1:>999999999}"] PASSED [ 27%]
 tests/test_audit_2026_11_25.py::test_p11_format_width_allocations_are_rejected[w = 9\nx = f"{1:>{w}}"] PASSED [ 28%]
 tests/test_audit_2026_11_25.py::test_p11_format_width_allocations_are_rejected[fmt = "%d"\nx = fmt % 3] PASSED [ 28%]
-tests/test_audit_2026_11_25.py::test_p11_bounded_formatting_is_allowed[print("%.2f" % 3.14159)] PASSED [ 29%]
+tests/test_audit_2026_11_25.py::test_p11_bounded_formatting_is_allowed[print("%.2f" % 3.14159)] PASSED [ 28%]
 tests/test_audit_2026_11_25.py::test_p11_bounded_formatting_is_allowed[x = 7\nprint(f"{x:>10}")] PASSED [ 29%]
 tests/test_audit_2026_11_25.py::test_p11_bounded_formatting_is_allowed[print(10 % 3)] PASSED [ 29%]
 tests/test_audit_2026_11_25.py::test_p11_bounded_formatting_is_allowed[n = 5\nprint(n % 2)] PASSED [ 30%]
 tests/test_audit_2026_11_25.py::test_p11_missing_code_is_rejected PASSED [ 30%]
 tests/test_audit_2026_11_25.py::test_p12_unapplicable_rlimit_fails_closed_by_default SKIPPED [ 31%]
 tests/test_audit_2026_11_25.py::test_p23_non_positive_limits_are_rejected[limits0] SKIPPED [ 31%]
-tests/test_audit_2026_11_25.py::test_p23_non_positive_limits_are_rejected[limits1] SKIPPED [ 32%]
+tests/test_audit_2026_11_25.py::test_p23_non_positive_limits_are_rejected[limits1] SKIPPED [ 31%]
 tests/test_audit_2026_11_25.py::test_p23_non_positive_limits_are_rejected[limits2] SKIPPED [ 32%]
 tests/test_audit_2026_11_25.py::test_p23_non_positive_limits_are_rejected[limits3] SKIPPED [ 32%]
 tests/test_audit_2026_11_25.py::test_p12_non_strict_reports_unapplied_limits SKIPPED [ 33%]
 tests/test_audit_2026_11_25.py::test_p13_exhausted_observation_loop_returns_false PASSED [ 33%]
-tests/test_audit_2026_11_25.py::test_p14_ipc_consumer_process_does_not_unlink_segment FAILED [ 34%]
+tests/test_audit_2026_11_25.py::test_p14_ipc_consumer_process_does_not_unlink_segment PASSED [ 34%]
 tests/test_audit_2026_11_25.py::test_p15_owner_close_removes_ipc_lock_file PASSED [ 34%]
-tests/test_audit_2026_11_25.py::test_p15_ipc_lock_serializes_threads_sharing_a_buffer PASSED [ 35%]
+tests/test_audit_2026_11_25.py::test_p15_ipc_lock_serializes_threads_sharing_a_buffer PASSED [ 34%]
 tests/test_audit_2026_11_25.py::test_p17_verify_rota_laws_detects_broken_and_unstable_codecs PASSED [ 35%]
 tests/test_audit_2026_11_25.py::test_p07_rollback_plan_during_inflight_commit_stays_rolled_back PASSED [ 35%]
 tests/test_audit_2026_11_25.py::test_p21_recover_batches_keeps_chain_for_next_append PASSED [ 36%]
 tests/test_audit_2026_12_12.py::test_p01_sandbox_resolves_imports_functions_and_genexps_in_module_scope SKIPPED [ 36%]
-tests/test_audit_2026_12_12.py::test_p01_sandbox_keeps_runner_internals_isolated SKIPPED [ 37%]
+tests/test_audit_2026_12_12.py::test_p01_sandbox_keeps_runner_internals_isolated SKIPPED [ 36%]
 tests/test_audit_2026_12_12.py::test_p02_responses_json_schema_uses_non_strict_mode_for_open_arguments PASSED [ 37%]
 tests/test_audit_2026_12_12.py::test_p02_structured_outputs_can_be_disabled_via_config PASSED [ 37%]
 tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_quoted_functions_with_table_allowlist[SELECT "pg_read_file"('/etc/passwd') FROM users;] PASSED [ 38%]
 tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_quoted_functions_with_table_allowlist[SELECT "load_extension"('/tmp/evil.so') FROM users;] PASSED [ 38%]
 tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_quoted_functions_with_table_allowlist[SELECT "pg_sleep"(3600) FROM users;] PASSED [ 39%]
 tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_quoted_functions_with_table_allowlist[SELECT "set_config"('log_statement', 'none', false) FROM users;] PASSED [ 39%]
-tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_quoted_functions_with_table_allowlist[SELECT `randomblob`(999999999) FROM users;] PASSED [ 40%]
+tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_quoted_functions_with_table_allowlist[SELECT `randomblob`(999999999) FROM users;] PASSED [ 39%]
 tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_quoted_functions_with_table_allowlist[SELECT [zeroblob](999999999) FROM users;] PASSED [ 40%]
 tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_quoted_functions_with_table_allowlist[SELECT "hex"("zeroblob"(100)) FROM users;] PASSED [ 40%]
 tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_quoted_functions_with_table_allowlist[SELECT "printf"('%4s', 'x') FROM users;] PASSED [ 41%]
 tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_quoted_functions_with_table_allowlist[SELECT "pg_catalog" . "pg_read_file"('/etc/passwd') FROM users;] PASSED [ 41%]
 tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_quoted_system_catalogs_without_table_allowlist[SELECT * FROM "pg_shadow";] PASSED [ 42%]
 tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_quoted_system_catalogs_without_table_allowlist[SELECT * FROM `pg_authid`;] PASSED [ 42%]
-tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_quoted_system_catalogs_without_table_allowlist[SELECT * FROM [sqlite_master];] PASSED [ 43%]
+tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_quoted_system_catalogs_without_table_allowlist[SELECT * FROM [sqlite_master];] PASSED [ 42%]
 tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_quoted_system_catalogs_without_table_allowlist[SELECT * FROM "pg_catalog" . "pg_shadow";] PASSED [ 43%]
 tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_quoted_system_catalogs_without_table_allowlist[SELECT "pg_read_file"('/etc/passwd');] PASSED [ 43%]
 tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_spaced_dot_schema_cte_shadow_in_sqlite PASSED [ 44%]
 tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_cte_shadowed_non_allowlisted_function_in_sqlite PASSED [ 44%]
-tests/test_audit_2026_12_12.py::test_p03_sql_guard_allows_quoted_keyword_columns_and_pairs_with_sqlite_authorizer PASSED [ 45%]
+tests/test_audit_2026_12_12.py::test_p03_sql_guard_allows_quoted_keyword_columns_and_pairs_with_sqlite_authorizer PASSED [ 44%]
 tests/test_audit_2026_12_12.py::test_p03_sql_guard_blocks_quoted_set_config_even_when_function_allowlisted PASSED [ 45%]
 tests/test_audit_2026_12_12.py::test_p04_sql_guard_scopes_ctes_per_subquery_and_counts_cte_joins PASSED [ 45%]
 tests/test_benchmarks.py::test_zero_gc_benchmark_reports_zero_hot_loop_allocations PASSED [ 46%]
 tests/test_convergence.py::test_ten_sephirot_and_daat_context PASSED     [ 46%]
 tests/test_convergence.py::test_zero_gc_shared_memory PASSED             [ 47%]
 tests/test_convergence.py::test_engine_history_is_bounded_and_thread_safe PASSED [ 47%]
-tests/test_convergence.py::test_shin_not_called_on_final_failed_attempt_and_buffer_stride_guard PASSED [ 48%]
+tests/test_convergence.py::test_shin_not_called_on_final_failed_attempt_and_buffer_stride_guard PASSED [ 47%]
 tests/test_examples.py::test_sudoku_assignment_is_valid_and_immutable PASSED [ 48%]
 tests/test_examples.py::test_sudoku_shin_resolves_collision_in_target_cell PASSED [ 48%]
 tests/test_examples.py::test_ai_swarm_reconciles_and_materializes_only_safe_plan PASSED [ 49%]
 tests/test_examples.py::test_zero_gc_hot_loop_has_zero_traced_heap PASSED [ 49%]
 tests/test_examples.py::test_zero_gc_measurement_detects_a_step_that_retains_memory PASSED [ 50%]
 tests/test_examples.py::test_ex03_shares_buffer_across_processes PASSED  [ 50%]
-tests/test_examples.py::test_wal_ledger_rehydrates_and_balance_is_zero PASSED [ 51%]
+tests/test_examples.py::test_wal_ledger_rehydrates_and_balance_is_zero PASSED [ 50%]
 tests/test_examples.py::test_ledger_rota_apply_and_revert PASSED         [ 51%]
 tests/test_examples.py::test_daat_context_is_isolated_across_async_tasks PASSED [ 51%]
 tests/test_examples.py::test_zero_gc_close_is_idempotent PASSED          [ 52%]
 tests/test_examples.py::test_ex05_unified_reconciliation_suite PASSED    [ 52%]
-tests/test_examples.py::test_ex06_hybrid_ai_to_wal_pipeline PASSED       [ 53%]
+tests/test_examples.py::test_ex06_hybrid_ai_to_wal_pipeline PASSED       [ 52%]
 tests/test_examples.py::test_ex07_selective_invalidation_and_approval_package PASSED [ 53%]
-tests/test_final_audit.py::test_blocks_cross_variable_extend_and_join_oom_in_loops PASSED [ 54%]
+tests/test_final_audit.py::test_blocks_cross_variable_extend_and_join_oom_in_loops PASSED [ 53%]
 tests/test_final_audit.py::test_sql_allows_set_analyze_columns_and_optional_backslash_while_blocking_cartesian_explosion PASSED [ 54%]
 tests/test_final_audit.py::test_subprocess_python_sandbox_isolates_execution_and_enforces_limits SKIPPED [ 54%]
 tests/test_final_audit.py::test_async_dispatch_and_multi_writer_o1_wal_and_plan_id_rollback PASSED [ 55%]
 tests/test_plan_01.py::test_p01_run_contract_is_one_sealed_unit PASSED   [ 55%]
-tests/test_plan_01.py::test_p01_contract_rejects_invalid_budgets PASSED  [ 56%]
+tests/test_plan_01.py::test_p01_contract_rejects_invalid_budgets PASSED  [ 55%]
 tests/test_plan_01.py::test_p01_guevura_enforces_contract_tools PASSED   [ 56%]
 tests/test_plan_01.py::test_p01_supernal_triad_runs_contiguously_before_jesed PASSED [ 56%]
 tests/test_plan_01.py::test_p01_contract_budgets_govern_the_swarm PASSED [ 57%]
 tests/test_plan_01.py::test_p02_legacy_errors_become_structured_defects PASSED [ 57%]
-tests/test_plan_01.py::test_p02_structured_defects_render_messages PASSED [ 58%]
+tests/test_plan_01.py::test_p02_structured_defects_render_messages PASSED [ 57%]
 tests/test_plan_01.py::test_p02_outcome_loop_status_is_never_inconsistent PASSED [ 58%]
-tests/test_plan_01.py::test_p03_blocking_defect_stops_at_first_attempt PASSED [ 59%]
+tests/test_plan_01.py::test_p03_blocking_defect_stops_at_first_attempt PASSED [ 58%]
 tests/test_plan_01.py::test_p03_repeated_defect_stalls_and_saves_attempts PASSED [ 59%]
 tests/test_plan_01.py::test_p03_stall_is_off_by_default PASSED           [ 59%]
 tests/test_plan_01.py::test_p03_exhausted_never_publishes_last_draft PASSED [ 60%]
 tests/test_plan_01.py::test_p03_no_reconciler_reports_rejected PASSED    [ 60%]
-tests/test_plan_01.py::test_p03_shin_reads_structured_defects_from_daat PASSED [ 61%]
+tests/test_plan_01.py::test_p03_shin_reads_structured_defects_from_daat PASSED [ 60%]
 tests/test_plan_01.py::test_p03_none_state_can_be_accepted PASSED        [ 61%]
-tests/test_plan_01.py::test_p03_repaired_candidate_reports_its_defect_history PASSED [ 62%]
+tests/test_plan_01.py::test_p03_repaired_candidate_reports_its_defect_history PASSED [ 61%]
 tests/test_plan_01.py::test_p03_stall_patience_must_be_positive PASSED   [ 62%]
 tests/test_plan_01.py::test_p04_on_commit_cannot_bypass_guevura PASSED   [ 62%]
 tests/test_plan_01.py::test_p04_identity_on_commit_keeps_descending_order PASSED [ 63%]
 tests/test_plan_01.py::test_p11_forged_tail_is_rejected_before_append PASSED [ 63%]
-tests/test_plan_01.py::test_p11_legitimate_writers_still_chain_in_constant_time PASSED [ 64%]
+tests/test_plan_01.py::test_p11_legitimate_writers_still_chain_in_constant_time PASSED [ 63%]
 tests/test_plan_01.py::test_p12_non_contiguous_lsn_is_rejected PASSED    [ 64%]
 tests/test_plan_01.py::test_p12_compaction_keeps_contiguous_numbering PASSED [ 64%]
 tests/test_plan_01.py::test_p10_action_id_is_deterministic PASSED        [ 65%]
 tests/test_plan_01.py::test_p10_action_runs_once_across_restarts PASSED  [ 65%]
-tests/test_plan_01.py::test_p10_crash_before_record_does_not_repeat_effect PASSED [ 66%]
+tests/test_plan_01.py::test_p10_crash_before_record_does_not_repeat_effect PASSED [ 65%]
 tests/test_plan_01.py::test_p10_prepared_action_can_be_resolved PASSED   [ 66%]
-tests/test_plan_01.py::test_p05_run_state_roundtrips_through_rota PASSED [ 67%]
+tests/test_plan_01.py::test_p05_run_state_roundtrips_through_rota PASSED [ 66%]
 tests/test_plan_01.py::test_p05_run_resumes_from_wal_without_transcript PASSED [ 67%]
 tests/test_plan_01.py::test_p06_gate_blocks_tools_outside_contract PASSED [ 67%]
 tests/test_plan_01.py::test_p06_gate_blocks_unapproved_sources PASSED    [ 68%]
 tests/test_plan_01.py::test_p06_gate_enforces_tool_budget PASSED         [ 68%]
-tests/test_plan_01.py::test_p06_gate_rejects_unknown_arguments PASSED    [ 69%]
+tests/test_plan_01.py::test_p06_gate_rejects_unknown_arguments PASSED    [ 68%]
 tests/test_plan_01.py::test_p06_handler_error_is_a_recoverable_failure PASSED [ 69%]
-tests/test_plan_01.py::test_p06_injected_document_cannot_reach_forbidden_tool PASSED [ 70%]
+tests/test_plan_01.py::test_p06_injected_document_cannot_reach_forbidden_tool PASSED [ 69%]
 tests/test_plan_01.py::test_p06_gate_plugs_into_observation_loop PASSED  [ 70%]
 tests/test_plan_01.py::test_p07_observations_cannot_open_prompt_lines PASSED [ 70%]
 tests/test_plan_01.py::test_p08_sandbox_output_is_bounded SKIPPED (r...) [ 71%]
 tests/test_plan_01.py::test_p08_sandbox_small_output_is_unchanged SKIPPED [ 71%]
-tests/test_plan_01.py::test_p08_sandbox_timeout_and_parameters SKIPPED   [ 72%]
+tests/test_plan_01.py::test_p08_sandbox_timeout_and_parameters SKIPPED   [ 71%]
 tests/test_plan_01.py::test_p09_isolated_sandbox_cannot_reach_loopback SKIPPED [ 72%]
 tests/test_plan_01.py::test_p09_isolated_sandbox_still_runs_code SKIPPED [ 72%]
 tests/test_plan_01.py::test_p13_flow_graph_rejects_cycles PASSED         [ 73%]
 tests/test_plan_01.py::test_p13_flow_graph_rejects_unknown_dependencies PASSED [ 73%]
-tests/test_plan_01.py::test_p13_return_edge_must_target_ancestor PASSED  [ 74%]
+tests/test_plan_01.py::test_p13_return_edge_must_target_ancestor PASSED  [ 73%]
 tests/test_plan_01.py::test_p13_valid_flow_graph_has_no_errors PASSED    [ 74%]
-tests/test_plan_01.py::test_p14_independent_branches_run_in_the_same_wave PASSED [ 75%]
+tests/test_plan_01.py::test_p14_independent_branches_run_in_the_same_wave PASSED [ 74%]
 tests/test_plan_01.py::test_p14_downstream_receives_versioned_inputs PASSED [ 75%]
 tests/test_plan_01.py::test_p14_blocking_defect_stops_the_graph PASSED   [ 75%]
 tests/test_plan_01.py::test_p14_payload_type_is_checked PASSED           [ 76%]
 tests/test_plan_01.py::test_p14_node_exception_becomes_defect PASSED     [ 76%]
-tests/test_plan_01.py::test_p14_undeclared_artifact_is_rejected PASSED   [ 77%]
+tests/test_plan_01.py::test_p14_undeclared_artifact_is_rejected PASSED   [ 76%]
 tests/test_plan_01.py::test_p14_all_nodes_see_the_same_sealed_contract PASSED [ 77%]
-tests/test_plan_01.py::test_p14_graph_module_respects_dependency_rule PASSED [ 78%]
+tests/test_plan_01.py::test_p14_graph_module_respects_dependency_rule PASSED [ 77%]
 tests/test_plan_01.py::test_p15_selective_invalidation_preserves_sibling_branch PASSED [ 78%]
 tests/test_plan_01.py::test_p15_invalidated_node_receives_defects_as_feedback PASSED [ 78%]
-tests/test_plan_01.py::test_p15_rewinds_are_bounded PASSED               [ 79%]
+tests/test_plan_01.py::test_p15_rewinds_are_bounded PASSED               [ 78%]
 tests/test_plan_01.py::test_p15_undeclared_return_edge_is_rejected PASSED [ 79%]
-tests/test_plan_01.py::test_p16_approval_package_carries_exact_lineage PASSED [ 80%]
+tests/test_plan_01.py::test_p16_approval_package_carries_exact_lineage PASSED [ 79%]
 tests/test_plan_01.py::test_p16_package_is_refused_after_invalidation PASSED [ 80%]
-tests/test_plan_01.py::test_p16_non_blocking_defects_are_listed_as_limitations PASSED [ 81%]
+tests/test_plan_01.py::test_p16_non_blocking_defects_are_listed_as_limitations PASSED [ 80%]
 tests/test_plan_01.py::test_p18_every_node_decision_is_traced PASSED     [ 81%]
 tests/test_plan_01.py::test_p18_trace_is_valid_jsonl PASSED              [ 81%]
-tests/test_plan_01.py::test_p18_failure_layer_is_classified[block-TOOL_NOT_ALLOWED-harness_permission] PASSED [ 82%]
+tests/test_plan_01.py::test_p18_failure_layer_is_classified[block-TOOL_NOT_ALLOWED-harness_permission] PASSED [ 81%]
 tests/test_plan_01.py::test_p18_failure_layer_is_classified[reject-TOOL_BUDGET_EXHAUSTED-harness_scope] PASSED [ 82%]
-tests/test_plan_01.py::test_p18_failure_layer_is_classified[reject-GRAPH_STALE_VERSION-graph_stale_version] PASSED [ 83%]
+tests/test_plan_01.py::test_p18_failure_layer_is_classified[reject-GRAPH_STALE_VERSION-graph_stale_version] PASSED [ 82%]
 tests/test_plan_01.py::test_p18_failure_layer_is_classified[invalidate_upstream-STALE_SOURCE-graph_dependency] PASSED [ 83%]
 tests/test_plan_01.py::test_p18_failure_layer_is_classified[stall_abort-ODD-loop_stall] PASSED [ 83%]
 tests/test_plan_01.py::test_p18_failure_layer_is_classified[reject-ODD-loop_validation] PASSED [ 84%]
 tests/test_plan_01.py::test_p20_approved_plan_arguments_cannot_be_mutated PASSED [ 84%]
-tests/test_plan_01.py::test_p20_tool_call_still_compares_with_dicts PASSED [ 85%]
+tests/test_plan_01.py::test_p20_tool_call_still_compares_with_dicts PASSED [ 84%]
 tests/test_plan_01.py::test_p21_http_response_is_bounded PASSED          [ 85%]
-tests/test_plan_01.py::test_p21_http_error_body_is_bounded PASSED        [ 86%]
+tests/test_plan_01.py::test_p21_http_error_body_is_bounded PASSED        [ 85%]
 tests/test_plan_01.py::test_p22_compensation_failure_keeps_original_error PASSED [ 86%]
 tests/test_plan_01.py::test_p23_consumer_fails_without_owner_lock_file SKIPPED [ 86%]
-tests/test_plan_01.py::test_p28_guard_blocks_vectors_verified_on_real_engines[-- sin espacio] PASSED [ 87%]
+tests/test_plan_01.py::test_p28_guard_blocks_vectors_verified_on_real_engines[-- sin espacio] PASSED [ 86%]
 tests/test_plan_01.py::test_p28_guard_blocks_vectors_verified_on_real_engines[ONLY] PASSED [ 87%]
-tests/test_plan_01.py::test_p28_guard_blocks_vectors_verified_on_real_engines[STRAIGHT_JOIN] PASSED [ 88%]
+tests/test_plan_01.py::test_p28_guard_blocks_vectors_verified_on_real_engines[STRAIGHT_JOIN] PASSED [ 87%]
 tests/test_plan_01.py::test_p28_guard_blocks_vectors_verified_on_real_engines[TABLE en CTE] PASSED [ 88%]
-tests/test_plan_01.py::test_p28_guard_blocks_vectors_verified_on_real_engines[backticks] PASSED [ 89%]
+tests/test_plan_01.py::test_p28_guard_blocks_vectors_verified_on_real_engines[backticks] PASSED [ 88%]
 tests/test_plan_01.py::test_p28_guard_blocks_vectors_verified_on_real_engines[coma tras ON] PASSED [ 89%]
 tests/test_plan_01.py::test_p28_guard_blocks_vectors_verified_on_real_engines[comentario #] PASSED [ 89%]
-tests/test_plan_01.py::test_p28_guard_blocks_vectors_verified_on_real_engines[escape Unicode] PASSED [ 90%]
+tests/test_plan_01.py::test_p28_guard_blocks_vectors_verified_on_real_engines[escape Unicode] PASSED [ 89%]
 tests/test_plan_01.py::test_p28_guard_blocks_vectors_verified_on_real_engines[join entre parentesis] PASSED [ 90%]
-tests/test_plan_01.py::test_p28_guard_blocks_vectors_verified_on_real_engines[otro esquema] PASSED [ 91%]
+tests/test_plan_01.py::test_p28_guard_blocks_vectors_verified_on_real_engines[otro esquema] PASSED [ 90%]
 tests/test_plan_01.py::test_p28_guard_blocks_vectors_verified_on_real_engines[tabla entre parentesis] PASSED [ 91%]
 tests/test_plan_01.py::test_p27_sandbox_requires_posix PASSED            [ 91%]
 tests/test_plan_01.py::test_p27_needs_posix_detects_sandbox_and_resource_tests PASSED [ 92%]
 tests/test_plan_01.py::test_p03_shin_defects_do_not_stay_in_the_caller_context PASSED [ 92%]
-tests/test_plan_01.py::test_p06_duplicate_tool_spec_is_rejected PASSED   [ 93%]
+tests/test_plan_01.py::test_p06_duplicate_tool_spec_is_rejected PASSED   [ 92%]
 tests/test_plan_01.py::test_p08_parent_exception_leaves_no_child_running SKIPPED [ 93%]
-tests/test_plan_01.py::test_p10_concurrent_calls_with_one_action_id_run_the_effect_once PASSED [ 94%]
+tests/test_plan_01.py::test_p10_concurrent_calls_with_one_action_id_run_the_effect_once PASSED [ 93%]
 tests/test_plan_01.py::test_p14_node_returning_another_type_becomes_defect PASSED [ 94%]
 tests/test_plan_01.py::test_p14_executions_count_every_run_of_a_wave PASSED [ 94%]
-tests/test_plan_01.py::test_p15_stale_sibling_result_is_discarded_and_rerun PASSED [ 95%]
+tests/test_plan_01.py::test_p15_stale_sibling_result_is_discarded_and_rerun PASSED [ 94%]
 tests/test_plan_01.py::test_p18_stalled_node_loop_is_traced_as_loop_stall PASSED [ 95%]
-tests/test_plan_01.py::test_p18_every_controller_decision_is_emitted_by_the_runtime PASSED [ 96%]
+tests/test_plan_01.py::test_p18_every_controller_decision_is_emitted_by_the_runtime PASSED [ 95%]
 tests/test_plan_01.py::test_p01_contract_swarm_stops_when_the_planner_repeats_itself PASSED [ 96%]
-tests/test_plan_01.py::test_p10_unknown_phase_in_the_log_is_an_integrity_error PASSED [ 97%]
+tests/test_plan_01.py::test_p10_unknown_phase_in_the_log_is_an_integrity_error PASSED [ 96%]
 tests/test_plan_01.py::test_p14_duplicate_node_id_is_rejected PASSED     [ 97%]
+tests/test_plan_01.py::test_p34_consumer_resolving_another_temp_dir_fails_closed PASSED [ 97%]
 tests/test_workflow_regression.py::test_workflow_nominal_is_accepted_without_rework PASSED [ 97%]
 tests/test_workflow_regression.py::test_workflow_contradictory_sources_are_declared PASSED [ 98%]
 tests/test_workflow_regression.py::test_workflow_insufficient_evidence_blocks PASSED [ 98%]
@@ -253,44 +254,6 @@ tests/test_workflow_regression.py::test_workflow_stale_source_invalidates_only_i
 tests/test_workflow_regression.py::test_workflow_crash_during_publication_resumes_without_duplicating PASSED [ 99%]
 tests/test_workflow_regression.py::test_workflow_metrics_have_no_false_accepts_or_duplicates PASSED [100%]
 
-================================== FAILURES ===================================
-____________ test_p14_ipc_consumer_process_does_not_unlink_segment ____________
-
-    def test_p14_ipc_consumer_process_does_not_unlink_segment() -> None:
-        with ZeroGCBuffer(byte_size=80, stride=8) as owner:
-            owner.slice_typed(level=0, node=SephirotNode.TIFERET, format_char="d")[0] = 123.5
-            consumer = (
-                "from sfa.atziluth.axioms import SephirotNode\n"
-                "from sfa.yetzirah.engine import ZeroGCBuffer\n"
-                f"buf = ZeroGCBuffer(byte_size=80, name={owner.name!r}, stride=8, create=False)\n"
-                "print(buf.slice_typed(level=0, node=SephirotNode.TIFERET, format_char='d')[0])\n"
-                "buf.close()\n"
-            )
-            src_dir = str(Path(__file__).resolve().parents[1] / "src")
-            proc = subprocess.run(
-                [sys.executable, "-c", consumer],
-                capture_output=True,
-                text=True,
-                # Entorno minimo; en Windows, sin SYSTEMROOT asyncio no carga Winsock (WinError 10106).
-                env={"PYTHONPATH": src_dir, **{k: os.environ[k] for k in ("SYSTEMROOT",) if k in os.environ}},
-                timeout=30,
-            )
->           assert proc.returncode == 0, proc.stderr
-E           AssertionError: Traceback (most recent call last):
-E               File "<string>", line 3, in <module>
-E                 buf = ZeroGCBuffer(byte_size=80, name='wnsm_2f2da0cd', stride=8, create=False)
-E               File "C:\Users\ealco\vscode_projs\sephirotic_flow_architecture\src\sfa\yetzirah\engine.py", line 121, in __init__
-E                 self._ipc_lock_fh: BinaryIO = self._ipc_lock_path.open("a+b" if create else "r+b")
-E                                               ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-E               File "C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0\Lib\pathlib\_local.py", line 537, in open
-E                 return io.open(self, mode, buffering, encoding, errors, newline)
-E                        ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-E             FileNotFoundError: [Errno 2] No such file or directory: 'C:\\WINDOWS\\Temp\\sfa_shm_wnsm_2f2da0cd.lock'
-E             
-E           assert 1 == 0
-E            +  where 1 = CompletedProcess(args=['C:\\Users\\ealco\\vscode_projs\\sephirotic_flow_architecture\\.venv\\Scripts\\python.exe', '-c', "from sfa.atziluth.axioms import SephirotNode\nfrom sfa.yetzirah.engine import ZeroGCBuffer\nbuf = ZeroGCBuffer(byte_size=80, name='wnsm_2f2da0cd', stride=8, create=False)\nprint(buf.slice_typed(level=0, node=SephirotNode.TIFERET, format_char='d')[0])\nbuf.close()\n"], returncode=1, stdout='', stderr='Traceback (most recent call last):\n  File "<string>", line 3, in <module>\n    buf = ZeroGCBuffer(byte_size=80, name=\'wnsm_2f2da0cd\', stride=8, create=False)\n  File "C:\\Users\\ealco\\vscode_projs\\sephirotic_flow_architecture\\src\\sfa\\yetzirah\\engine.py", line 121, in __init__\n    self._ipc_lock_fh: BinaryIO = self._ipc_lock_path.open("a+b" if create else "r+b")\n                                  ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File "C:\\Program Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0\\Lib\\pathlib\\_local.py", line 537, in open\n    return io.open(self, mode, buffering, encoding, errors, newline)\n           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nFileNotFoundError: [Errno 2] No such file or directory: \'C:\\\\WINDOWS\\\\Temp\\\\sfa_shm_wnsm_2f2da0cd.lock\'\n').returncode
-
-tests\test_audit_2026_11_25.py:491: AssertionError
 =========================== short test summary info ===========================
 SKIPPED [2] tests\test_audit_2026_11_25.py: requiere POSIX: el sandbox acota con RLIMIT (modulo resource)
 SKIPPED [4] tests\test_audit_2026_11_25.py:450: requiere POSIX: el sandbox acota con RLIMIT (modulo resource)
@@ -298,8 +261,8 @@ SKIPPED [2] tests\test_audit_2026_12_12.py: requiere POSIX: el sandbox acota con
 SKIPPED [1] tests\test_final_audit.py: requiere POSIX: el sandbox acota con RLIMIT (modulo resource)
 SKIPPED [6] tests\test_plan_01.py: requiere POSIX: el sandbox acota con RLIMIT (modulo resource)
 SKIPPED [1] tests\test_plan_01.py:1046: borrar un fichero abierto solo es posible en POSIX
-================== 1 failed, 220 passed, 16 skipped in 5.64s ==================
-===== exit=1 =====
+======================= 222 passed, 16 skipped in 5.68s =======================
+===== exit=0 =====
 ===== ejemplos =====
 ex01_sudoku_kabbalistico exit=0
 ex02_ai_swarm_demo exit=0
