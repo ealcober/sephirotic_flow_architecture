@@ -70,7 +70,7 @@ def run_once(run_id: str, source: str, wal_path: Path, handled: list[str]) -> Ha
         status=LoopStatus.ACCEPTED if converged else LoopStatus.BLOCKED,
         unresolved_defects=tuple(f.to_defect(f"search:{source}") for f in failures),
         tool_calls_used=gate.tool_calls_used,
-        attempts_remaining=CONTRACT.max_attempts - 1,
+        attempts_remaining=CONTRACT.max_attempts - len(observations),  # un turno por observacion
     )
     # El estado de la corrida vive fuera de la transcripcion: se guarda por Hod en el WAL.
     WriteAheadLogSink(wal_path).materialize(HarnessRunStateRota().forward(state))

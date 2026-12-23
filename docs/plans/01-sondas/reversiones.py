@@ -126,6 +126,11 @@ M: list[tuple[str, str, str, str, list[str]]] = [
     ("02-P3", "src/sfa/yetzirah/engine.py", "(lock_dir or Path(tempfile.gettempdir()))", "Path(tempfile.gettempdir())", ["tests/test_plan_02.py", "-k", "p03"]),
     ("02-P13", "docs/diagrams/01-tree-names-and-layers.svg", 'data-pair="11"', 'data-pair="12"', ["tests/test_diagrams.py"]),
     ("02-P19", "README.md", "*Example:* `ex01`.", "*Example:* `ex99`.", ["tests/test_readme_commands.py", "-k", "examples_exist"]),
+    # --- plan 02, revision
+    ("02-P16-cte", "src/sfa_ai/guardrails.py", "tok not in frame.active_ctes", 'low not in {c.replace(cls.QUOTED_MARK, "").lower() for c in frame.active_ctes}', ["tests/test_plan_02.py", "-k", "p16"]),
+    ("02-P16-dot", "src/sfa_ai/guardrails.py", 'r"^[A-Za-z_][A-Za-z0-9_]*$", unquoted', 'r"^[A-Za-z_][A-Za-z0-9_.]*$", unquoted', ["tests/test_plan_02.py", "-k", "p16"]),
+    ("02-P3-missing", "src/sfa/yetzirah/engine.py", "        if lock_dir is not None and not lock_dir.is_dir():\n", "        if False:\n", ["tests/test_plan_02.py", "-k", "p03"]),
+    ("02-P18-cyclic", "src/sfa/yetzirah/graph.py", "        except (TypeError, RecursionError) as exc:", "        except TypeError as exc:", ["tests/test_plan_02.py", "-k", "p18"]),
 ]
 
 bad = 0

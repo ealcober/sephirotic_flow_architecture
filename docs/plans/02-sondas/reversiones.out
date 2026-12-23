@@ -39,7 +39,7 @@
 [P2-status] detectada (rc=1) 1 failed, 2 passed, 88 deselected
 [P3-exhausted] detectada (rc=1) 1 failed, 2 passed, 91 deselected
 [P3-daat] detectada (rc=1) 1 failed, 5 passed, 91 deselected
-[P3-leak] detectada (rc=1) 1 failed, 5 passed, 91 deselected
+[P3-leak] detectada (rc=1) 1 failed, 9 passed, 91 deselected
 [P3-patience] detectada (rc=1) 1 failed, 8 passed, 91 deselected
 [P6-allowed] detectada (rc=1) 1 failed, 93 deselected
 [P6-args] detectada (rc=1) 1 failed, 3 passed, 93 deselected
@@ -80,26 +80,30 @@
 [P34-fail-closed] detectada (rc=1) 1 failed, 100 deselected
 [P14-deps] detectada (rc=1) 1 failed, 7 passed, 90 deselected
 [ex03-measure] detectada (rc=1) 1 failed, 14 deselected
-[02-P16-quoted] detectada (rc=1) 1 failed, 24 deselected
-[02-P16-join] detectada (rc=1) 1 failed, 4 passed, 24 deselected
-[02-P16-case] detectada (rc=1) 1 failed, 6 passed, 24 deselected
-[02-P16-control] detectada (rc=1) 1 failed, 6 passed, 24 deselected
-[02-P15-final] detectada (rc=1) 1 failed, 2 passed, 28 deselected
-[02-P15-stop] detectada (rc=1) 1 failed, 1 passed, 28 deselected
+[02-P16-quoted] detectada (rc=1) 1 failed, 26 deselected
+[02-P16-join] detectada (rc=1) 1 failed, 4 passed, 26 deselected
+[02-P16-case] detectada (rc=1) 1 failed, 6 passed, 26 deselected
+[02-P16-control] detectada (rc=1) 1 failed, 6 passed, 26 deselected
+[02-P15-final] detectada (rc=1) 1 failed, 2 passed, 37 deselected
+[02-P15-stop] detectada (rc=1) 1 failed, 1 passed, 37 deselected
 [02-P1] detectada (rc=1) 1 failed
-[02-P2-sinks] detectada (rc=1) 1 failed, 28 deselected
-[02-P2-multi] detectada (rc=1) 1 failed, 1 passed, 28 deselected
-[02-P17-merge] detectada (rc=1) 1 failed, 29 deselected
-[02-P17-accumulate] detectada (rc=1) 1 failed, 29 deselected
-[02-P7] detectada (rc=1) 1 failed, 29 deselected
-[02-P8] detectada (rc=1) 1 failed, 30 deselected
-[02-P18-produces] detectada (rc=1) 1 failed, 28 deselected
-[02-P18-canonical] detectada (rc=1) 1 failed, 1 passed, 28 deselected
-[02-P5] detectada (rc=1) 1 failed, 30 deselected
-[02-P6] detectada (rc=1) 1 failed, 26 deselected
+[02-P2-sinks] detectada (rc=1) 1 failed, 37 deselected
+[02-P2-multi] detectada (rc=1) 1 failed, 1 passed, 37 deselected
+[02-P17-merge] detectada (rc=1) 1 failed, 38 deselected
+[02-P17-accumulate] detectada (rc=1) 1 failed, 38 deselected
+[02-P7] detectada (rc=1) 1 failed, 38 deselected
+[02-P8] detectada (rc=1) 1 failed, 39 deselected
+[02-P18-produces] detectada (rc=1) 1 failed, 36 deselected
+[02-P18-canonical] detectada (rc=1) 1 failed, 1 passed, 36 deselected
+[02-P5] detectada (rc=1) 1 failed, 39 deselected
+[02-P6] detectada (rc=1) 1 failed, 35 deselected
 [02-P20] detectada (rc=1) 1 failed, 14 deselected
-[02-P3] detectada (rc=1) 1 failed, 29 deselected
+[02-P3] detectada (rc=1) 1 failed, 37 deselected
 [02-P13] detectada (rc=1) 1 failed, 3 passed
 [02-P19] detectada (rc=1) 1 failed, 11 deselected
+[02-P16-cte] detectada (rc=1) 1 failed, 7 passed, 26 deselected
+[02-P16-dot] detectada (rc=1) 1 failed, 13 passed, 26 deselected
+[02-P3-missing] detectada (rc=1) 1 failed, 2 passed, 37 deselected
+[02-P18-cyclic] detectada (rc=1) 1 failed, 3 passed, 36 deselected
 
-mutaciones: 103 | no detectadas o abortadas: 0
+mutaciones: 107 | no detectadas o abortadas: 0

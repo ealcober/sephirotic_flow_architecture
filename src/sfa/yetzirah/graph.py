@@ -257,7 +257,7 @@ class SephiroticGraphRuntime:
             return self._fail(node_id, used, defects, NodeStatus.FAILED, decision)
         try:
             digest = hashlib.sha256(_canonical(result.payload).encode("utf-8")).hexdigest()
-        except TypeError as exc:
+        except (TypeError, RecursionError) as exc:  # tipo sin forma canonica, o contenido ciclico
             defect = StructuredDefect("PAYLOAD_NOT_CANONICAL", node_id, str(exc))
             return self._fail(node_id, used, (defect,), NodeStatus.FAILED, ControllerDecision.REJECT)
         version = self._artifacts[node_id].version + 1 if node_id in self._artifacts else 1

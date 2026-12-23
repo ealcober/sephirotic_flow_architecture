@@ -1,4 +1,4 @@
-control de publicacion | modo: --pre-commit | ficheros versionados: 108
+control de publicacion | modo: --pre-commit | ficheros versionados: 111
 [OK] secretos en el arbol (patrones)
 [OK] secretos en el historial (patrones)
 [OK] rutas de usuario en ficheros versionados

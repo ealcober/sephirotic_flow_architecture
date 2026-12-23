@@ -993,7 +993,7 @@ class SqlReadOnlyGuard:
                 if not closed:
                     return None, None, "UNCLOSED_SQL_QUOTED_IDENTIFIER"
                 unquoted = "".join(ident_chars).strip()
-                if not re.match(r"^[A-Za-z_][A-Za-z0-9_.]*$", unquoted):
+                if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", unquoted):
                     return None, None, "FORBIDDEN_COMPLEX_QUOTED_IDENTIFIER"
                 table_scan_out.append(cls.QUOTED_MARK + unquoted)
                 continue
@@ -1082,7 +1082,10 @@ class SqlReadOnlyGuard:
                 frame.in_from = False
                 frame.expect_table = False
             elif frame.expect_cte_name and re.match(r"^[A-Za-z_]", name):
-                frame.pending_cte = low
+                # Un CTE se identifica por su token exacto (grafia y comillas): PostgreSQL pliega a
+                # minusculas lo no entrecomillado y MySQL distingue mayusculas, asi que `SECRETS` y
+                # `secrets` no son el mismo nombre para los dos motores.
+                frame.pending_cte = tok
                 frame.expect_cte_name = False
             elif (keyword == "from" or keyword in cls.JOIN_WORDS) and frame.from_allowed:
                 frame.in_from = True
@@ -1099,7 +1102,7 @@ class SqlReadOnlyGuard:
                 frame.expect_table = False
             elif frame.expect_table and re.match(r"^[A-Za-z_]", name):
                 relation_count += 1
-                if "." in tok or low not in frame.active_ctes:
+                if "." in tok or tok not in frame.active_ctes:
                     tables.append(tok)
                 frame.expect_table = False
             prev = cls.QUOTED_MARK if quoted else low

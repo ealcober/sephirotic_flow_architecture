@@ -459,3 +459,67 @@ def test_p04_waiter_gets_the_lock_when_the_holder_releases(tmp_path: Path) -> No
 def test_p04_lock_outlasts_ten_seconds_on_windows(tmp_path: Path) -> None:
     ipc_wait, wal_wait = _waits_while_held(12.0, tmp_path)
     assert ipc_wait >= 11 and wal_wait >= 11
+
+
+# ---------------------------------------------------------------- casos limite fijados en la revision
+@pytest.mark.parametrize(
+    "query",
+    [
+        # Medidos en motores reales (sonda_sql_motores.py): PostgreSQL lee `secrets` con el primero y
+        # MySQL con los otros dos, porque el CTE y la tabla que se lee no tienen la misma grafia.
+        'WITH "SECRETS" AS (SELECT a FROM users) SELECT * FROM secrets',
+        "WITH `SECRETS` AS (SELECT a FROM users) SELECT * FROM secrets",
+        "WITH SECRETS AS (SELECT a FROM users) SELECT * FROM secrets",
+        'WITH secrets AS (SELECT a FROM users) SELECT * FROM "SECRETS"',
+        'WITH "X" AS (SELECT a FROM users) SELECT * FROM X',
+    ],
+)
+def test_p16_cte_is_recognized_only_by_its_exact_spelling(query: str) -> None:
+    errors = _sql_errors(query)
+    assert any("FORBIDDEN_SQL_TABLE" in error for error in errors), errors
+
+
+def test_p16_cte_with_the_same_spelling_is_accepted() -> None:
+    assert _sql_errors("WITH recent AS (SELECT id FROM users) SELECT id FROM recent") == []
+    assert _sql_errors("WITH Recent AS (SELECT id FROM users) SELECT id FROM Recent") == []
+    assert _sql_errors('WITH "Recent" AS (SELECT id FROM users) SELECT id FROM "Recent"') == []
+
+
+def test_p16_dot_inside_a_quoted_identifier_is_rejected() -> None:
+    # "public.users" es un solo identificador en cualquier motor, no la tabla users del esquema public.
+    allowed = frozenset({"public.users"})
+    assert _sql_errors('SELECT id FROM "public.users"', allowed) == ["STEP[0] FORBIDDEN_COMPLEX_QUOTED_IDENTIFIER"]
+    assert _sql_errors('SELECT id FROM "public"."users"', allowed) == []
+    assert _sql_errors("SELECT id FROM public.users", allowed) == []
+
+
+def test_p03_missing_lock_dir_is_rejected_before_creating_the_segment(tmp_path: Path) -> None:
+    missing = tmp_path / "no-existe"
+    with pytest.raises(ValueError, match="lock_dir"):
+        ZeroGCBuffer(byte_size=80, stride=8, name="sfa_p03_missing_dir", lock_dir=missing)
+    # El segmento no llego a crearse: no queda nada que adjuntar con ese nombre.
+    with pytest.raises(FileNotFoundError):
+        ZeroGCBuffer(byte_size=80, stride=8, name="sfa_p03_missing_dir", create=False)
+
+
+def test_p18_cyclic_payload_becomes_defect() -> None:
+    cyclic: list[object] = [1]
+    cyclic.append(cyclic)
+    result = _graph([GraphNode("a", _leaf(cyclic))]).run()
+    assert result.status is LoopStatus.REJECTED
+    assert [d.code for d in result.defects] == ["PAYLOAD_NOT_CANONICAL"]
+
+
+def test_p08_run_again_resumes_what_a_stop_left_pending() -> None:
+    blocked = StructuredDefect("NO", "a", "x", True)
+    runtime = _graph(
+        [
+            GraphNode("a", lambda c, i, f: NodeResult(defects=(blocked,))),
+            GraphNode("b", _leaf("B")),
+            GraphNode("c", _leaf("C"), depends_on=("b",)),
+        ]
+    )
+    first = runtime.run()
+    assert first.status is LoopStatus.BLOCKED and dict(first.executions) == {"a": 1, "b": 1, "c": 0}
+    second = runtime.run()  # reanuda: corre lo que quedo pendiente y no repite lo ya hecho
+    assert second.status is LoopStatus.BLOCKED and dict(second.executions) == {"a": 1, "b": 1, "c": 1}

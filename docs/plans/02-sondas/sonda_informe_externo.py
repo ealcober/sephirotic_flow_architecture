@@ -2,6 +2,10 @@
 
     PYTHONPATH=src python docs/plans/02-sondas/sonda_informe_externo.py
 
+Mide el estado anterior a la implementacion del plan 02 (commit f1ae0ef). Tras ella los cinco huecos
+estan cerrados y los fijan `test_p15_*` a `test_p18_*`; `HarnessPolicyGate.execute`, que este script
+llama, ya no existe.
+
 PRED (escrita antes de medir): cada bloque imprime lo que el informe afirma (AFIRMA) y lo observado.
 Un hueco se confirma solo si lo observado coincide; si no, la afirmacion se cae.
 """

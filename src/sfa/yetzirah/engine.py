@@ -86,6 +86,9 @@ class ZeroGCBuffer:
             raise ValueError("stride debe ser mayor que cero.")
         if nodes_per_level <= 0:
             raise ValueError("nodes_per_level debe ser mayor que cero.")
+        # Se comprueba antes de crear el segmento: un lock_dir que no existe no deja nada a medias.
+        if lock_dir is not None and not lock_dir.is_dir():
+            raise ValueError("lock_dir tiene que ser un directorio que exista.")
         if not create and not name:
             raise ValueError(
                 "Se requiere 'name' para adjuntarse a un segmento existente (create=False)."

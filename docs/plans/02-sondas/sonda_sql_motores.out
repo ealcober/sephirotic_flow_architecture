@@ -14,6 +14,9 @@ backticks                no                 lee                bloquea
 alias reservado "where"  lee                no (PRED lee)      bloquea
 alias reservado "order"  lee                no (PRED lee)      bloquea
 alias reservado `where`  no                 lee                bloquea
+CTE mayusculas entre comillas lee                no                 bloquea
+CTE mayusculas con acentos no                 lee                bloquea
+CTE mayusculas sin comillas no                 lee                bloquea
 control permitido        no                 no                 ACEPTA
 
 celdas que no coinciden con la prediccion: 3 | vectores que un motor lee y el guard acepta: 0

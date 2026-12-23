@@ -49,6 +49,10 @@ VECTORS: list[tuple[str, str, str, str]] = [
     ("alias reservado \"where\"", 'SELECT * FROM users AS "where", secrets', "lee", "lee"),
     ("alias reservado \"order\"", 'SELECT * FROM users AS "order" CROSS JOIN secrets', "lee", "lee"),
     ("alias reservado `where`", "SELECT * FROM users AS `where`, secrets", "no", "lee"),
+    # Plan 02, revision: un CTE con otra grafia que la tabla que luego se lee.
+    ("CTE mayusculas entre comillas", 'WITH "SECRETS" AS (SELECT a FROM users) SELECT * FROM secrets', "lee", "no"),
+    ("CTE mayusculas con acentos", "WITH `SECRETS` AS (SELECT a FROM users) SELECT * FROM secrets", "no", "lee"),
+    ("CTE mayusculas sin comillas", "WITH SECRETS AS (SELECT a FROM users) SELECT * FROM secrets", "no", "lee"),
     ("control permitido", "SELECT a FROM users", "no", "no"),
 ]
 
