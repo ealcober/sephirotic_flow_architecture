@@ -1,0 +1,7 @@
+[S15] tests recogidos: 128 | funciones de test que dependen de POSIX: 6
+[S15]   tests/test_audit_2026_11_25.py::test_p12_non_strict_reports_unapplied_limits
+[S15]   tests/test_audit_2026_11_25.py::test_p12_unapplicable_rlimit_fails_closed_by_default
+[S15]   tests/test_audit_2026_11_25.py::test_p23_non_positive_limits_are_rejected
+[S15]   tests/test_audit_2026_12_12.py::test_p01_sandbox_keeps_runner_internals_isolated
+[S15]   tests/test_audit_2026_12_12.py::test_p01_sandbox_resolves_imports_functions_and_genexps_in_module_scope
+[S15]   tests/test_final_audit.py::test_subprocess_python_sandbox_isolates_execution_and_enforces_limits

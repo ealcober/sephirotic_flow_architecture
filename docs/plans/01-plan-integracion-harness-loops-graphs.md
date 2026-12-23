@@ -9,6 +9,8 @@
   - [`proto_plan01.py`](01-sondas/proto_plan01.py) aplica en memoria las soluciones que tocan código existente (P2, P3, P4, P7, P8, P9, P11, P12 y P20), y [`proto_checks.py`](01-sondas/proto_checks.py) ejecuta sus escenarios. Salida en [`proto_plan01.out`](01-sondas/proto_plan01.out): con las soluciones puestas, **los 128 tests actuales pasan en 3.14 y en 3.12**, y los 23 escenarios coinciden con su predicción.
   - [`proto_graph.py`](01-sondas/proto_graph.py) prototipa el contrato y el grafo (P1, P13 a P16 y P18). Salida en [`proto_graph.out`](01-sondas/proto_graph.out): 20 de 20 escenarios.
   - [`sonda_raiz.out`](01-sondas/sonda_raiz.out) recoge las sondas S13 y S14.
+  - [`sonda_sql_motores.py`](01-sondas/sonda_sql_motores.py) ejecuta los vectores SQL en PostgreSQL 16.16 y MySQL 8.0.46 reales ([`sonda_sql_motores.out`](01-sondas/sonda_sql_motores.out)): ningún vector que un motor lee es aceptado por el guard. [`sonda_posix.out`](01-sondas/sonda_posix.out) lista los 6 tests que dependen de POSIX (S15).
+- **Decisiones del titular (2026-12-23):** el gate se ejecuta en su Windows 11 (P27), los motores SQL se levantan aquí de prueba y se tiran (P28), el modelo por defecto `gpt-6.1-sol` queda confirmado (P29) y la versión sube a 1.2.0 (P30). Con ellas, los 31 puntos están en `AMPLIADO`.
 - **Invariante rector:** las tres sefirot superiores (Kéter, Jojmá y Biná) actúan como **una sola unidad**, y el flujo conserva la dirección del Tzimtzum: la tríada se sella una vez, desciende, y nada por debajo la reescribe (P1, §5 regla 4).
 
 ## 1. Diagnóstico de Sinergia: ¿Por qué mejora radicalmente SFA?
@@ -763,67 +765,107 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
   - **Cierre.** Verificado con la sonda S12 y con la decisión del titular en la auditoría 01 (punto 16, opción a). No se cayó nada. No queda nada abierto.
 - **Estado:** AMPLIADO
 
-### 7.1 Pendientes que no puede cerrar el agente
+### 7.1 Pendientes resueltos con decisiones del titular
 
 #### P27. Las ramas de Windows no se han ejecutado nunca
 - **Evidencia:** las ramas `msvcrt` de [engine.py:124](../../src/sfa/yetzirah/engine.py#L124) y de `sinks.py` llevan `pragma: no cover`. El registro de la auditoría 01 lo mantiene sin verificar.
 - **Daño:** camino abierto en Windows.
 - **Sesgo:** optimista.
 - **Falsación:** que el gate completo pase en Windows.
-- **Remedio:** ejecutar el gate en una máquina Windows.
+- **Remedio (código y medición del titular):** el sandbox declara que requiere POSIX, los tests que dependen de él se saltan fuera de POSIX, y el titular ejecuta el gate en su Windows 11.
 - **Ampliación:**
-  1. **Challenge.** Hay dos salidas: ejecutar el gate en Windows, o declarar el proyecto solo POSIX y retirar las ramas `msvcrt`. Emular Windows desde Linux solo cubre la traducción de fin de línea (ya hecha con `_pyio` en la auditoría 01), no `msvcrt.locking`.
-  2. **Verificación.** `BLOQUEO:` falta la máquina o la decisión.
-  3. **Implementación.** Si se ejecuta en Windows: se corrige lo que falle y se retiran los `pragma: no cover`. Si se declara solo POSIX: se borran las ramas `win32` de `engine.py` y `sinks.py`.
-  4. **Tests.** **Aceptación:** el gate completo pasa en Windows; o, en la segunda salida, `grep -rc msvcrt src/` devuelve 0 en todos los ficheros.
-  5. **Documentación.** La frase de plataformas del README y la regla 5 de `claude.md` §3 dirán lo que se haya verificado.
-  - **Cierre.** Verificado contra el registro de la auditoría 01 y contra el código citado. El punto queda en `BLOQUEO` hasta que el titular decida o aporte el material.
-- **Estado:** BLOQUEO: falta una máquina o un *runner* Windows. Lo resuelve ejecutar allí `mypy src tests examples benchmarks && ruff check . && pytest -v`, o la decisión del titular de declarar el proyecto solo POSIX y retirar esas ramas.
+  1. **Challenge.**
+     - **Decisión del titular (2026-12-23):** ejecuta el gate en su máquina Windows 11.
+     - Bajo «Windows» había dos cosas distintas. Las ramas `msvcrt` del WAL y de `ZeroGCBuffer` sí tienen que funcionar allí. El sandbox no puede: sus límites son `RLIMIT`, y el módulo `resource` solo existe en Unix; el runner lo importa ([sandbox.py:44](../../src/sfa_ai/sandbox.py#L44)), así que en Windows el proceso hijo fallaría al arrancar.
+     - Implementar los límites con *Job Objects* a través de `ctypes` sería otro sandbox; queda fuera. Lo coherente con `strict_rlimits` es fallar en cerrado: fuera de POSIX, el sandbox se niega a construirse.
+     - Sonda S15 ([`sonda_posix.out`](01-sondas/sonda_posix.out)): de los 128 tests, 6 funciones construyen el sandbox o usan `resource`. Son las únicas que dependen de POSIX.
+  2. **Verificación.** El agente no puede ejecutar Windows: todo lo que este punto afirma sobre Windows es una predicción hasta que llegue la salida del titular (§10). Sin bloqueos: la decisión está tomada y el criterio lo puede ejecutar el titular.
+  3. **Implementación.**
+     - En `sandbox.py`: constante de módulo `_POSIX: Final = os.name == "posix"`. El constructor de `SubprocessPythonSandbox` lanzará `NotImplementedError("SubprocessPythonSandbox requiere POSIX: sus límites usan el módulo resource.")` cuando `_POSIX` sea falso, antes de validar los límites.
+     - `tests/conftest.py` (fichero nuevo): función `needs_posix(source: str) -> bool` (verdadera si el código fuente del test construye `SubprocessPythonSandbox` o importa `resource`) y `pytest_collection_modifyitems`, que fuera de POSIX marca esos tests con `skip`. No toca ningún test existente y cubre los que se escriban después.
+     - Protocolo del titular, en PowerShell y con Python 3.12 o posterior, sobre el commit de implementación:
+       ```powershell
+       git pull
+       py -3 -m venv .venv ; .\.venv\Scripts\Activate.ps1
+       pip install -e ".[dev]"
+       $env:PYTHONUTF8 = "1"
+       $out = "docs\plans\01-sondas\gate-win11.out"
+       python --version *> $out
+       mypy src tests examples benchmarks *>> $out
+       ruff check . *>> $out
+       pytest -v -p no:cacheprovider *>> $out
+       Get-ChildItem examples\ex0*\main.py | ForEach-Object { python $_.FullName *> $null; "$($_.Directory.Name) exit=$LASTEXITCODE" } *>> $out
+       ```
+     - El titular hace commit y push de `gate-win11.out`, o pega su contenido en el chat.
+     - Cada fallo de esa salida se corrige en una ronda de remediación, y un fallo no previsto se anota como punto nuevo.
+     - Cuando el gate pase en Windows, se retiran los seis `pragma: no cover` de las ramas `win32`.
+  4. **Tests.**
+     - `test_p27_sandbox_requires_posix`: con `sfa_ai.sandbox._POSIX` puesto a `False` (es el dato de plataforma, no lógica propia), construir el sandbox lanza `NotImplementedError`.
+     - `test_p27_needs_posix_detects_sandbox_and_resource_tests`: `needs_posix` es verdadera para un fuente con `SubprocessPythonSandbox(` y para uno con `import resource`, y falsa para uno del WAL. El test toma la función del gestor de plugins de pytest (`request.config.pluginmanager.get_plugins()`), porque `from conftest import needs_posix` no pasa mypy estricto con la configuración del proyecto (medido).
+     - **Aceptación:** en Linux, `pytest tests/test_plan_01.py -k p27` pasa y `pytest` completo pasa con 0 tests saltados. En Windows 11, `gate-win11.out` muestra mypy sin errores, ruff limpio, `pytest` con 0 fallos y saltados solo los tests que dependen de POSIX, y los 7 ejemplos con `exit=0`.
+  5. **Documentación.** README (plataformas) y `claude.md` §3.5. Hasta que exista `gate-win11.out` en verde: «`SubprocessPythonSandbox` requires POSIX and refuses to be built elsewhere. The `msvcrt` branches of the WAL and `ZeroGCBuffer` ship without test coverage.» Con el gate en verde, la segunda frase pasa a: «The WAL and `ZeroGCBuffer` are verified on Linux and on Windows 11.»
+  - **Cierre.** Verificado por lectura de `sandbox.py:44` y con la sonda S15. Se cayó que el pendiente de Windows fueran solo las ramas `msvcrt`: el sandbox no puede funcionar allí. Queda abierto el paso del titular: ejecutar el protocolo tras la implementación.
+- **Estado:** AMPLIADO
 
 #### P28. Los vectores SQL de PostgreSQL y MySQL solo están razonados, no ejecutados
 - **Evidencia:** registro de la auditoría 01: se ejecutaron en SQLite; los de `TABLE`, `STRAIGHT_JOIN`, `#` y `--1` se basan en la gramática documentada de cada motor.
 - **Daño:** camino abierto: una diferencia de dialecto no detectada.
 - **Sesgo:** optimista.
 - **Falsación:** que cada vector se comporte en el motor real como describe la auditoría.
-- **Remedio:** ejecutarlos contra los dos motores.
+- **Remedio (tests y documentación):** fijar en la suite los vectores verificados y nombrar en la documentación los motores en los que se midieron.
 - **Ampliación:**
-  1. **Challenge.** Hay dos salidas: ejecutar cada vector contra PostgreSQL y MySQL reales, o limitar la garantía documentada a SQLite, que es el único motor ejecutado.
-  2. **Verificación.** `BLOQUEO:` faltan los servidores o la decisión.
-  3. **Implementación.** Con servidores: un test parametrizado por motor que se salta si no hay conexión. Sin ellos: solo documentación.
-  4. **Tests.** **Aceptación:** cada vector de `_SQL_BYPASSES` lee una tabla no autorizada en el motor real (el vector existe) y el guard lo rechaza; o la tabla de amenazas del README nombra SQLite como único motor verificado.
-  5. **Documentación.** Tabla de amenazas del README y `claude.md` (`guardrails.py`).
-  - **Cierre.** Verificado contra el registro de la auditoría 01 y contra el código citado. El punto queda en `BLOQUEO` hasta que el titular decida o aporte el material.
-- **Estado:** BLOQUEO: faltan servidores PostgreSQL y MySQL de prueba. Lo resuelve disponer de ellos, o la decisión del titular de limitar la garantía documentada a SQLite.
+  1. **Challenge.**
+     - **Decisión del titular (2026-12-23):** levantar los motores aquí, de prueba, y tirarlos después.
+     - Hecho durante esta ampliación, sin instalar nada: los paquetes de PostgreSQL 16.16 y MySQL 8.0.46 se descargaron con `apt-get download` a una carpeta temporal, se extrajeron con `dpkg-deb -x` y los servidores se levantaron solo con socket local. Después se pararon y se borró todo (258 MB); no queda ningún proceso ni ningún paquete.
+     - Resultado ([`sonda_sql_motores.out`](01-sondas/sonda_sql_motores.out)): 12 vectores por 2 motores. **Ningún vector que un motor ejecuta leyendo la tabla prohibida es aceptado por el guard.** De las 24 celdas, 23 coinciden con la predicción.
+     - La celda que no coincide: `WITH x AS (TABLE secrets) SELECT * FROM x` también lo ejecuta MySQL 8.0, no solo PostgreSQL. El guard lo bloquea igual, porque prohíbe `TABLE`.
+     - El guard no necesita ningún cambio. Meter los motores en la suite haría depender el gate de 37 MB de paquetes y de la red; la sonda versionada, con sus instrucciones, basta como evidencia reproducible.
+  2. **Verificación.** Medido en esas dos versiones exactas; otras versiones quedan en §10. Sin bloqueos.
+  3. **Implementación.** Sin cambios de producción. La suite gana, contra el guard, los vectores que la sonda confirmó como reales y que aún no tenían test: `ONLY`, el identificador con escape Unicode (`U&"\0073ecrets"`) y los *backticks*.
+  4. **Tests.**
+     - `test_p28_guard_blocks_vectors_verified_on_real_engines`, parametrizado con los 11 vectores de `sonda_sql_motores.py`: cada uno produce al menos un `FORBIDDEN_*`. El control permitido produce `[]`.
+     - **Aceptación:** `pytest tests/test_plan_01.py -k p28` pasa. Con los paquetes preparados como indica la cabecera de la sonda, `SQLPROBE_ROOT=<carpeta> PYTHONPATH=src python docs/plans/01-sondas/sonda_sql_motores.py` termina con «vectores que un motor lee y el guard acepta: 0».
+  5. **Documentación.** README (fila «Database Boundary») y `claude.md` (`guardrails.py`): «The table-allowlist bypass vectors are verified against SQLite 3, PostgreSQL 16 and MySQL 8.0.»
+  - **Cierre.** Verificado ejecutando los vectores en PostgreSQL 16.16 y MySQL 8.0.46. Se cayó que la sentencia `TABLE` fuera exclusiva de PostgreSQL, y se cayó que hicieran falta servidores instalados. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 #### P29. El modelo por defecto del planificador no se ha verificado contra la API
 - **Evidencia:** `model: str = "gpt-6.1-sol"` y `reasoning_effort` con `xhigh` y `max` ([adapters.py:40-43](../../src/sfa_ai/adapters.py#L40-L43)). Los tests usan un transporte simulado.
 - **Daño:** camino abierto: el arranque rápido del README puede fallar en la primera llamada.
 - **Sesgo:** optimista.
 - **Falsación:** que una llamada real con esos valores devuelva un plan.
-- **Remedio:** una llamada real, o un valor por defecto confirmado por el titular.
+- **Remedio:** ninguno de código: el titular confirma el modelo.
 - **Ampliación:**
-  1. **Challenge.** Hay dos salidas: una llamada real que confirme el modelo y los valores de `reasoning.effort`, o que el titular confirme el nombre. Quitar el valor por defecto rompería `build_gpt61_sol_planner` y sus tests.
-  2. **Verificación.** `BLOQUEO:` hace falta una clave de API y permiso para una llamada de pago, o la confirmación del titular.
-  3. **Implementación.** Si la llamada falla: se cambia el valor por defecto de `LLMConfig.model` por el que indique el titular.
-  4. **Tests.** **Aceptación:** `python examples/ex05_gpt61_sol_reconciliation/main.py --live` devuelve un plan.
-  5. **Documentación.** El arranque rápido del README, si cambia el modelo.
-  - **Cierre.** Verificado contra el registro de la auditoría 01 y contra el código citado. El punto queda en `BLOQUEO` hasta que el titular decida o aporte el material.
-- **Estado:** BLOQUEO: requiere una clave de API del titular y su permiso para una llamada de pago, o que confirme el nombre del modelo.
+  1. **Challenge.** **Decisión del titular (2026-12-23):** confirma `gpt-6.1-sol` como modelo por defecto. No hay nada que cambiar en el código. La confirmación cubre el nombre del modelo, no los valores `xhigh` y `max` de `reasoning.effort`; el valor por defecto es `medium`, así que esos dos quedan en §10 sin afectar al arranque rápido.
+  2. **Verificación.** Es una confirmación del titular, no una medición del agente, y así se registra. Sin bloqueos.
+  3. **Implementación.** Ninguna.
+  4. **Tests.** **Aceptación:** `grep -c 'model: str = "gpt-6.1-sol"' src/sfa_ai/adapters.py` devuelve 1.
+  5. **Documentación.** Ninguna.
+  - **Cierre.** Verificado contra `adapters.py:40`. No se cayó nada. Quedan sin verificar los valores `xhigh` y `max` (§10).
+- **Estado:** AMPLIADO
 
 #### P30. El plan se titula v1.2 y el paquete declara 1.1.0
 - **Evidencia:** `version = "1.1.0"` en `pyproject.toml` y `CITATION.cff`; el whitepaper lleva `v1.1.0` en el nombre del fichero.
 - **Daño:** documental, al cerrar el plan.
 - **Sesgo:** neutro.
 - **Falsación:** —
-- **Remedio:** decidir el número de versión y cuándo se sube.
+- **Remedio (versión):** subir a 1.2.0.
 - **Ampliación:**
-  1. **Challenge.** Hay dos salidas: subir a 1.2.0 al sellar este plan, o publicar la integración dentro de 1.1.0.
-  2. **Verificación.** `BLOQUEO:` decisión del titular.
-  3. **Implementación.** Si se sube: `pyproject.toml`, `CITATION.cff` (versión y fecha), la línea ROLE de `claude.md`, la cita BibTeX del README y el nombre del whitepaper con `git mv`.
-  4. **Tests.** **Aceptación:** tras subir, `grep -rn "1\.1\.0" pyproject.toml CITATION.cff README.md claude.md` no devuelve nada.
-  5. **Documentación.** Los cuatro ficheros del apartado 3 y el whitepaper.
-  - **Cierre.** Verificado contra el registro de la auditoría 01 y contra el código citado. El punto queda en `BLOQUEO` hasta que el titular decida o aporte el material.
-- **Estado:** BLOQUEO: decisión del titular (versión, fecha de publicación y si el whitepaper cambia de nombre). El P31 deja el whitepaper para después de esta decisión.
+  1. **Challenge.**
+     - **Decisión del titular (2026-12-23):** se aumenta la versión.
+     - 1.2.0: la integración añade funcionalidad y conserva las firmas públicas, que es un cambio menor.
+     - Dos cosas que no se tocan. La línea `cff-version: 1.2.0` de `CITATION.cff` es la versión del formato, no la del proyecto. Y las auditorías 01 y 02 nombran el whitepaper antiguo como texto de lo que auditaron en su fecha; el único enlace Markdown al fichero está en `README.md:13` (medido con `grep`).
+  2. **Verificación.** Va justo antes del P31, para que la sincronización documental trabaje ya sobre el fichero renombrado. Sin bloqueos.
+  3. **Implementación.**
+     - `pyproject.toml:7`: `version = "1.2.0"`.
+     - `CITATION.cff`: `version: 1.2.0`, `date-released` con la fecha del commit de implementación, y «SFA v1.2.0» en el `abstract`.
+     - `claude.md:3`: «SFA v1.2.0 (Institutional Edition)».
+     - `README.md`: el enlace de la línea 13, el árbol de la línea 171 y la cita BibTeX de la línea 230.
+     - `git mv docs/paper/SFA_English_Whitepaper_v1.1.0.docx docs/paper/SFA_English_Whitepaper_v1.2.0.docx`, y «v1.2.0» en sus párrafos 0 y 3.
+  4. **Tests.** **Aceptación:** `grep -rn "1\.1\.0" pyproject.toml CITATION.cff README.md claude.md` no devuelve nada; `grep -c "cff-version: 1.2.0" CITATION.cff` devuelve 1; `ls docs/paper/` muestra solo `SFA_English_Whitepaper_v1.2.0.docx`; y el texto extraído del `.docx` no contiene «1.1.0».
+  5. **Documentación.** Los ficheros del apartado 3.
+  - **Cierre.** Verificado con `grep` sobre todo el repositorio: las menciones vivas de la versión son las del apartado 3. No se cayó nada. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 ---
 
@@ -837,14 +879,14 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
 - **Remedio (documentación):** sincronización final.
 - **Ampliación:**
   1. **Challenge.** Cada punto ya trae su frase. Este punto las reúne, comprueba la coherencia del conjunto y escribe el informe de trazabilidad.
-  2. **Verificación.** Depende de todos los puntos anteriores. El whitepaper espera al P30.
+  2. **Verificación.** Depende de todos los puntos anteriores. El P30 va justo antes y deja el whitepaper renombrado y con su versión.
   3. **Implementación.**
-     - README y `claude.md`: las frases de los puntos P1 a P26, en presente y sin recuentos volátiles.
+     - README y `claude.md`: las frases de los puntos P1 a P28, en presente y sin recuentos volátiles.
      - Informe nuevo `docs/audits/<fecha>/03-integracion-harness-loops-graphs.md`: ficheros creados y modificados, símbolos y sus *callers*, invariantes verificados, tests nuevos y resultado del gate.
-     - Whitepaper: los párrafos afectados, cuando el P30 fije la versión.
+     - Whitepaper: los párrafos afectados por los puntos P1 a P28, sobre el fichero que el P30 ya ha renombrado, con el mismo método de la auditoría 01 (sustitución del texto exacto de cada párrafo en `word/document.xml`).
   4. **Tests.** **Aceptación:** el gate completo pasa en 3.14 y 3.12; los 7 ejemplos y los 2 benchmarks terminan con `exit=0`; `ast.parse` acepta todos los bloques Python del README; y `grep` encuentra en `src/` cada símbolo nuevo citado en README y `claude.md`.
   5. **Documentación.** Es el propio punto.
-  - **Cierre.** Verificado que cada punto aporta su frase de documentación. Queda pendiente el whitepaper, que depende del P30.
+  - **Cierre.** Verificado que cada punto aporta su frase de documentación. No queda nada abierto.
 - **Estado:** AMPLIADO
 
 ---
@@ -853,12 +895,13 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
 
 Sin conflictos de fichero ni de dependencia:
 
-**P2 → P3 → P4 → P1 → P11 → P12 → P10 → P5 → P6 → P7 → P8 → P9 → P13 → P14 → P15 → P16 → P18 → P17 → P19 → P20 → P21 → P22 → P23 → P24 → P25 → P26 → P31.**
+**P2 → P3 → P4 → P1 → P11 → P12 → P10 → P5 → P6 → P7 → P8 → P9 → P13 → P14 → P15 → P16 → P18 → P17 → P19 → P20 → P21 → P22 → P23 → P24 → P25 → P26 → P28 → P29 → P27 → P30 → P31.**
 
 - P2 va primero porque `StructuredDefect` y `LoopStatus` los usan P1, P3, P4, P5 y todo el grafo.
 - P1 va después del P3 porque `SwarmOrchestrator.from_contract` activa `stall_patience`.
 - P8 y P9 tocan el mismo runner; P23 va antes que P25; P17 necesita P1, P3, P10 y P13 a P16; P19 necesita P17.
-- Los puntos P27 a P30 están en `BLOQUEO` y no impiden implementar el resto: ninguno de los otros depende de ellos, salvo la parte del whitepaper del P31.
+- P28 y P29 no tocan código de producción. P27 va después de P8 y P9, porque los tres tocan `sandbox.py`. P30 va justo antes del P31.
+- El P27 tiene un paso que solo puede dar el titular: ejecutar su protocolo en Windows 11 **después** del commit de implementación. Hasta que llegue `gate-win11.out`, el punto queda con su parte de código hecha y su criterio de Windows sin medir.
 
 Cada test nuevo se verifica por reversión real antes de dar su punto por cerrado, y el gate completo se ejecuta tras cada punto.
 
@@ -868,9 +911,9 @@ Cada test nuevo se verifica por reversión real antes de dar su punto por cerrad
 
 - Que `os.unshare(CLONE_NEWUSER | CLONE_NEWNET)` esté disponible fuera de este host. Solo se midió aquí (Linux 7.3, Python 3.14); en contenedores o kernels con los espacios de nombres de usuario deshabilitados falla, y por eso el P9 nace desactivado.
 - La rama de fallo en cerrado del P9 (código 125) no tiene test: no hay forma portable de hacer fallar `os.unshare` sin privilegios.
-- El comportamiento de las ramas `msvcrt` y del modo binario en Windows (P27).
-- Que PostgreSQL y MySQL se comporten con los vectores SQL como describe la auditoría 01 (P28).
-- Que `gpt-6.1-sol` y los valores `xhigh` y `max` de `reasoning.effort` existan en la API (P29).
+- Todo lo relativo a Windows (P27), hasta que llegue `gate-win11.out`. Predicciones escritas antes de medir: los únicos tests que no pueden correr allí son los 6 de la sonda S15; los subprocesos de test que pasan un entorno mínimo (`env={"PYTHONPATH": …}`, `test_audit_2026_11_25.py:487`) pueden fallar por la falta de `SYSTEMROOT`; y `msvcrt.locking` con `LK_LOCK` reintenta durante unos 10 segundos antes de lanzar `OSError`, en lugar de esperar sin límite como `flock`. Si alguna predicción falla, se corrige en la ronda de remediación del P27.
+- El comportamiento de los vectores SQL en versiones de PostgreSQL y MySQL distintas de las medidas (16.16 y 8.0.46), y en otros motores (MariaDB, SQL Server, Oracle).
+- Que los valores `xhigh` y `max` de `reasoning.effort` existan en la API. El nombre del modelo, `gpt-6.1-sol`, lo confirma el titular (P29); el agente no lo ha medido.
 - Que un Guevurá no determinista no exista entre los usuarios del motor: el corte por estancamiento del P3 usa la huella de defectos y da por hecho que el mismo candidato produce el mismo veredicto.
 - El coste de la segunda validación del P4 en el enjambre (una por commit, porque `_record_approved_plan` devuelve un objeto nuevo). Se contaron 3 revalidaciones en los escenarios; no se midió su tiempo.
 - Los puntos P5, P6, P10, P21, P22, P23 y P25 están verificados por lectura del código, sin prototipo: son código nuevo o cambios de una línea. P17 y P19 están diseñados sobre el grafo prototipado, sin prototipo propio.
@@ -901,13 +944,21 @@ Caídas durante el challenge de ampliación (2026-12-23):
 - **«La cota HTTP está en una sola lectura»** (primera redacción del P21). Hay dos: el cuerpo normal y el cuerpo de error.
 - **«El escenario de tiempo límite del sandbox»** necesitó tres rondas: los dos primeros programas de prueba los rechazaba el guard AST antes de ejecutarse. Lección: un programa de prueba del sandbox se valida primero contra el guard.
 
+Caídas durante la ampliación de los puntos bloqueados (2026-12-23):
+
+- **«Para ejecutar los vectores SQL hacen falta servidores de prueba instalados»** (primera redacción del P28). Falso: los paquetes se descargan y se extraen en una carpeta temporal, y los servidores corren desde ahí sin instalar nada.
+- **«La sentencia `TABLE` es un vector solo de PostgreSQL»** (auditoría 01 y predicción de la sonda). Falso: MySQL 8.0.46 también la ejecuta. El guard la bloquea en los dos casos.
+- **«El pendiente de Windows son las ramas `msvcrt`»** (primera redacción del P27). Incompleto: el sandbox usa `resource`, que no existe en Windows, y no puede funcionar allí.
+- **«El test importa `needs_posix` de `conftest`»** (primera redacción del P27). Falla en mypy estricto: `Cannot find implementation or library stub for module named "conftest"`. El test la toma del gestor de plugins de pytest, que pasa pytest y mypy (medido en un miniproyecto con la misma configuración).
+- **Una ausencia leída como valor, en la propia sonda.** En su primera ejecución MySQL no arrancó y la sonda anotó «no» en cada celda de ese motor, como si fueran resultados. Ahora aborta si un servidor no responde. Lección: una sonda comprueba que el sistema medido está vivo antes de anotar un resultado negativo.
+
 ## 12. Bloqueos abiertos
 
-`/challenge-implementar` exige que no quede ninguno. Los cuatro dependen del titular y ninguno condiciona a los otros 27 puntos, salvo la parte del whitepaper del P31.
+Ninguno. Los cuatro que había se resolvieron con decisiones del titular el 2026-12-23:
 
-| Punto | Qué falta | Qué lo resuelve |
+| Punto | Decisión | Cómo queda |
 | :-- | :-- | :-- |
-| P27 | Ejecutar el gate en Windows | Una máquina Windows, o declarar el proyecto solo POSIX |
-| P28 | Ejecutar los vectores SQL en PostgreSQL y MySQL | Servidores de prueba, o limitar la garantía a SQLite |
-| P29 | Confirmar el modelo por defecto contra la API | Una llamada real con la clave del titular, o su confirmación |
-| P30 | Número de versión de la integración | Decisión del titular |
+| P27 | Ejecuta el gate en su Windows 11 | `AMPLIADO`. El sandbox declara que requiere POSIX; el titular ejecuta el protocolo tras la implementación |
+| P28 | Levantar los motores aquí y tirarlos | `AMPLIADO`. Medido en PostgreSQL 16.16 y MySQL 8.0.46: 0 vectores aceptados por el guard |
+| P29 | Confirma `gpt-6.1-sol` | `AMPLIADO`. Sin cambios de código |
+| P30 | Se aumenta la versión | `AMPLIADO`. Sube a 1.2.0 |
