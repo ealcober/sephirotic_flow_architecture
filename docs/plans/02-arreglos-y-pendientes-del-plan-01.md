@@ -2,7 +2,7 @@
 
 - **Fecha:** 2026-12-23
 - **Origen:** decisión del titular: todo lo que el [plan 01](01-plan-integracion-harness-loops-graphs.md) dejó abierto pasa a este plan, para que aquel pueda sellarse.
-- **Estado del documento:** ampliado el 2026-12-23: 20 puntos, 16 en `AMPLIADO` y 4 en `BLOQUEO` (§6). Cada punto trae su evidencia y sus cinco apartados; los tests nuevos van en `tests/test_plan_02.py` con el prefijo `test_pNN_`, salvo donde el punto nombre otro fichero.
+- **Estado del documento:** ampliado el 2026-12-23: 20 puntos, los 20 en `AMPLIADO` y sin bloqueos. Cada punto trae su evidencia y sus cinco apartados; los tests nuevos van en `tests/test_plan_02.py` con el prefijo `test_pNN_`, salvo donde el punto nombre otro fichero.
 - **Reglas:** las del proyecto (`claude.md`, sección 1) y el invariante rector: Kéter, Jojmá y Biná actúan como una sola unidad y el flujo conserva la dirección del Tzimtzum.
 - **Evidencia medida:** sonda de solo lectura sobre `6410694` (Linux, Python 3.14); sus cuatro resultados se citan en los puntos P2, P6, P7 y P8. La evidencia de P1, P13 y P14 se midió sobre `7f200b9`, el commit del sello del plan 01.
 
@@ -83,12 +83,12 @@
 - **Ampliación:**
   1. **Challenge.** Tres opciones. Una ubicación que no dependa del entorno no es portable: en Linux sería `/dev/shm`, en Windows un *mutex* con nombre a través de `ctypes`, es decir, un segundo mecanismo. Dejarlo como está mantiene la restricción. La recomendada es un parámetro `lock_dir`: el directorio temporal es hoy una entrada que el proceso lee del ambiente sin pasar por quien lo llama; con el parámetro, la configuración entra por arriba, de forma explícita, como todo lo demás en esta arquitectura. El valor por defecto no cambia y el consumidor sigue fallando en cerrado.
   2. **Verificación.** Es un parámetro opcional al final del constructor: compatible con todo el código que existe. Amplía la API pública.
-     - **BLOQUEO:** falta la decisión del titular sobre añadir `lock_dir` a `ZeroGCBuffer`. Con un sí, el punto pasa a `AMPLIADO` tal como está escrito; con un no, el punto se cierra dejando la restricción documentada, que ya lo está.
-  3. **Implementación** (si se aprueba, en `engine.py`). `ZeroGCBuffer(..., lock_dir: Path | None = None)`. La ruta del cerrojo será `(lock_dir o tempfile.gettempdir()) / f"sfa_shm_{name}.lock"`. El mensaje del `FileNotFoundError` nombrará también `lock_dir`.
+     - **Decisión del titular (2026-12-23):** se añade `lock_dir`. Sin bloqueos.
+  3. **Implementación** (en `engine.py`). `ZeroGCBuffer(..., lock_dir: Path | None = None)`. La ruta del cerrojo será `(lock_dir o tempfile.gettempdir()) / f"sfa_shm_{name}.lock"`. El mensaje del `FileNotFoundError` nombrará también `lock_dir`.
   4. **Tests.** `test_p03_consumer_with_lock_dir_attaches_from_another_temp_dir` (un subproceso con otro `TMPDIR`/`TEMP`/`TMP` y el `lock_dir` del creador se adjunta y suma bajo el cerrojo) y `test_p03_wrong_lock_dir_fails_closed`. `test_p34_consumer_resolving_another_temp_dir_fails_closed` no cambia. **Aceptación:** `pytest tests/test_plan_02.py -k p03` pasa.
   5. **Documentación.** README (fila «Shared Memory IPC») y `claude.md` §3.3, tras la frase del directorio temporal: «…or pass the same `lock_dir` to the creator and to every consumer.»
-  - **Cierre.** Verificado contra `engine.py:115` y el P34 del plan 01. Queda abierto el bloqueo: la decisión del titular.
-- **Estado:** BLOQUEO
+  - **Cierre.** Verificado contra `engine.py:115` y el P34 del plan 01. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 #### P4. En Windows el cerrojo desiste a los 10 segundos; en POSIX espera sin límite
 - **Evidencia:** las ramas `win32` llaman a `msvcrt.locking(..., msvcrt.LK_LOCK, 1)` ([engine.py:141](../../src/sfa/yetzirah/engine.py#L141), [sinks.py:101](../../src/sfa/assiah/sinks.py#L101)) y las de POSIX a `fcntl.flock(..., LOCK_EX)`. Medido en Windows 11 con [`sonda_cerrojo.py`](02-sondas/sonda_cerrojo.py) ([salida](02-sondas/sonda_cerrojo_win11.out)): con el cerrojo retenido 12 segundos por otro proceso, `ipc_lock()` y `materialize()` lanzan `OSError: [Errno 36] Resource deadlock avoided` a los 9,1 s. Los tests de Windows del plan 01 mantienen el cerrojo microsegundos.
@@ -199,12 +199,13 @@
 - **Ampliación:**
   1. **Challenge.** Es una lista de valores permitidos, y esta arquitectura solo permite lo verificado. La forma barata de verificarlo es una llamada real por valor, que solo puede hacer quien tiene credenciales. [`sonda_reasoning_effort.py`](02-sondas/sonda_reasoning_effort.py) hace tres llamadas pequeñas (`medium` de control, `xhigh` y `max`) y no escribe la clave.
   2. **Verificación.** Sin `OPENAI_API_KEY` la sonda termina con código 2 y no mide (comprobado).
-     - **BLOQUEO:** falta `docs/plans/02-sondas/sonda_reasoning_effort.out`, de la sonda ejecutada por el titular con su clave. Se intentó el 2026-12-23 en la sesión de Windows: `OPENAI_API_KEY` no existe en ese entorno y la sonda no se ejecutó. Con «aceptado» en los dos valores, el punto se cierra sin cambios de código. Con «rechazado» en alguno, pasa a `AMPLIADO` con la implementación de abajo. Sin clave disponible, la alternativa es la decisión del titular de retirar los dos valores hasta poder medirlos.
-  3. **Implementación** (solo para los valores rechazados, en `adapters.py`). Se retirarán del `Literal` de `LLMConfig.reasoning_effort` y del de `build_gpt61_sol_planner`.
-  4. **Tests.** Ninguno nuevo de unidad: el tipo lo comprueba mypy. **Aceptación:** la salida de la sonda guardada en el repositorio, y `grep -n "reasoning_effort: Literal" src/sfa_ai/adapters.py` mostrando solo los valores que la sonda aceptó.
-  5. **Documentación.** README (inicio rápido) y `claude.md` (`adapters.py`) no nombran esos valores hoy; si se retiran, no cambia nada. Si se confirman, `claude.md`: «`reasoning_effort` accepts `low`, `medium`, `high`, `xhigh` and `max`, verified against the API.»
-  - **Cierre.** Verificado contra `adapters.py:50` y `:290`. Queda abierto el bloqueo: la medición del titular.
-- **Estado:** BLOQUEO
+     - Se intentó medir el 2026-12-23 en la sesión de Windows: `OPENAI_API_KEY` no existe en ese entorno y la sonda no se ejecutó.
+     - **Decisión del titular (2026-12-23):** se retiran `xhigh` y `max` hasta que una llamada real los confirme. La sonda queda en el repositorio para ese día. Sin bloqueos.
+  3. **Implementación** (en `adapters.py`). `xhigh` y `max` se retirarán del `Literal` de `LLMConfig.reasoning_effort` y del de `build_gpt61_sol_planner`, que quedarán en `low`, `medium` y `high`.
+  4. **Tests.** Ninguno nuevo de unidad: el tipo lo comprueba mypy. **Aceptación:** `grep -c "xhigh" src/sfa_ai/adapters.py` devuelve 0, `grep -c 'Literal\["low", "medium", "high"\]' src/sfa_ai/adapters.py` devuelve 2, y el gate completo pasa.
+  5. **Documentación.** `claude.md` (`adapters.py`): «`reasoning_effort` accepts `low`, `medium` and `high`.» El README no nombra esos valores.
+  - **Cierre.** Verificado contra `adapters.py:50` y `:290`; ningún otro fichero de `src/`, `examples/`, `tests/` ni `benchmarks/` usa esos dos valores. Se cayó esperar a la medición: sin clave disponible, lo no verificado se retira. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 #### P11. El coste de la segunda validación del P4 no está medido
 - **Evidencia:** cuando `on_commit` devuelve un objeto distinto, Guevurá valida otra vez ([engine.py:483](../../src/sfa/yetzirah/engine.py#L483)). En el enjambre ocurre en cada commit, porque `_record_approved_plan` devuelve un estado nuevo. El §10 del plan 01: «se contaron 3 revalidaciones en los escenarios; no se midió su tiempo».
@@ -230,12 +231,12 @@
 - **Ampliación:**
   1. **Challenge.** El proyecto declara `requires-python = ">=3.12"` y en Linux se verifica con 3.12 y 3.14. En Windows solo consta 3.13. La versión que más importa es 3.12, el suelo declarado: es la única en la que `ZeroGCBuffer` toma la rama sin el parámetro `track` de `SharedMemory`.
   2. **Verificación.** Predicción escrita antes de medir: el gate pasa en las dos versiones con los mismos 16 tests saltados. Se intentó el 2026-12-23: la máquina de Windows solo tiene Python 3.13 de Microsoft Store, sin lanzador `py`, y la sesión no instala intérpretes por su cuenta.
-     - **BLOQUEO:** falta que el titular elija. O instala Python 3.12 en esa máquina (es el suelo que declara el proyecto, y basta con esa versión) y se repite el gate; o el punto se cierra dejando escrito que en Windows la versión verificada es la 3.13.
-  3. **Implementación.** Ninguna de código. El titular ejecuta el protocolo del P27 del plan 01 con cada intérprete, sobre el commit de esta ampliación, y guarda `docs/plans/02-sondas/gate-win11-py312.out` y `gate-win11-py314.out`.
-  4. **Tests.** Ninguno nuevo. **Aceptación:** las dos salidas muestran mypy sin errores, ruff limpio, `pytest` con 0 fallos y saltados solo los tests que dependen de POSIX, y los ejemplos con `exit=0`. Un fallo se anota como punto nuevo.
-  5. **Documentación.** README (plataformas) y `claude.md` §3.5, tras las mediciones: «…verified on Linux (Python 3.12 and 3.14) and on Windows 11 (Python 3.12, 3.13 and 3.14).» Si una versión no se mide, no se nombra.
-  - **Cierre.** Verificado contra `pyproject.toml:10` y la cabecera de `gate-win11.out`. Queda abierto el bloqueo: la elección del titular.
-- **Estado:** BLOQUEO
+     - **Decisión del titular (2026-12-23):** el punto se cierra dejando escrito que en Windows la versión verificada es la 3.13. Sin bloqueos.
+  3. **Implementación.** Ninguna de código: solo la frase de plataformas.
+  4. **Tests.** Ninguno nuevo. **Aceptación:** `grep -c "Windows 11 (Python 3.13)" README.md claude.md` devuelve 1 en cada fichero.
+  5. **Documentación.** README (plataformas) y `claude.md` §3.5: «The WAL and `ZeroGCBuffer` are verified on Linux (Python 3.12 and 3.14) and on Windows 11 (Python 3.13).»
+  - **Cierre.** Verificado contra `pyproject.toml:10` y la cabecera de `gate-win11.out`. Se cayó medir 3.12 y 3.14 en Windows: la máquina no los tiene. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 ### 2.5 Presentación y publicación
 
@@ -308,7 +309,7 @@
      - **Ruta de usuario en `gate-win11.out`.** Recomendación: sustituir el nombre de usuario por `<user>` en sus 2 líneas y decirlo en la cabecera del fichero. No cambia ningún resultado.
      - **Descripción y *topics* de GitHub.** Recomendación: usar la descripción de `pyproject.toml` y retirar `category-theory`. Es un cambio visible desde fuera: lo ejecuta el titular, o el agente con su visto bueno expreso.
      - **`SECURITY.md` y `CONTRIBUTING.md`.** Las reglas del proyecto solo admiten en la raíz el README y los ficheros de instrucciones. Recomendación: una sección «Security» en el README que remita al aviso privado de vulnerabilidades de GitHub, y ningún fichero nuevo.
-     - **BLOQUEO:** faltan esas cuatro decisiones del titular. Con ellas, el punto pasa a `AMPLIADO`.
+     - **Decisión del titular (2026-12-23):** de acuerdo con las cuatro recomendaciones: se aceptan los correos del historial, se sustituye el nombre de usuario por `<user>`, GitHub lleva la descripción de `pyproject.toml` sin el *topic* `category-theory`, y la política de seguridad va en una sección del README. Sin bloqueos.
   3. **Implementación.**
      - `docs/plans/02-sondas/control_publicacion.py` (solo lectura), que comprueba y termina con código 0 solo si todo pasa:
        1. Secretos: los patrones de claves, sin coincidencias en el árbol ni en `git log --all -p`.
@@ -317,12 +318,15 @@
        4. Completitud: existen `LICENSE`, `CITATION.cff` y `README.md`; la versión coincide en `pyproject.toml`, `CITATION.cff`, README y `claude.md`; cada enlace relativo de README y `docs/` apunta a un fichero que existe.
        5. Integridad: árbol limpio, `origin/main` igual a `HEAD`, y una etiqueta `v<versión>` que apunta a `HEAD`.
      - La salida se guarda en `docs/plans/02-sondas/control_publicacion.out`.
+     - En `docs/plans/01-sondas/gate-win11.out`, el nombre de usuario de las 2 rutas `C:\Users\…` pasa a `<user>`, y una línea de cabecera lo dice.
+     - `gh repo edit --description "<descripción de pyproject.toml>" --remove-topic category-theory`, aprobado por el titular.
+     - Sección «Security» en el README: «Report vulnerabilities through GitHub's private vulnerability reporting. The guards are defense in depth: the database role and the deployment sandbox are the enforcement boundaries.»
      - Se crea la etiqueta anotada `v1.2.0` sobre el commit del sello de este plan y se publica, con el visto bueno del titular.
      - Lo último, y solo el titular: cambiar la visibilidad del repositorio y activar en GitHub la detección de secretos y la protección de *push*.
   4. **Tests.** Ninguno de unidad: el control es el test. **Aceptación:** con el gate en verde en Linux y en Windows, `python docs/plans/02-sondas/control_publicacion.py` termina con `exit=0`.
-  5. **Documentación.** README: sección «Security» (si se aprueba) y, en la estructura del repositorio, una nota de que los planes y auditorías de `docs/` están en español.
-  - **Cierre.** Verificado con las mediciones del 2026-12-23 que recoge la evidencia del punto. Queda abierto el bloqueo: las cuatro decisiones del titular.
-- **Estado:** BLOQUEO
+  5. **Documentación.** README: la sección «Security» y, en la estructura del repositorio, una nota de que los planes y auditorías de `docs/` están en español.
+  - **Cierre.** Verificado con las mediciones del 2026-12-23 que recoge la evidencia del punto. Queda para el final lo que solo hace el titular: aprobar la etiqueta y cambiar la visibilidad.
+- **Estado:** AMPLIADO
 
 ### 2.6 Hallazgos de un informe externo sobre la v1.2.0 (2026-12-23)
 
@@ -442,12 +446,12 @@ El titular aportó un informe externo con cinco huecos. Los cinco se midieron co
 
 | Punto | Qué hace falta |
 | :-- | :-- |
-| P3 | Decidir si `ZeroGCBuffer` gana un parámetro `lock_dir` |
+| P3 | Resuelto (2026-12-23): se añade `lock_dir` |
 | P4 | Resuelto (2026-12-23): la sonda en Windows 11 confirma el defecto. Tras implementar, repetirla |
-| P10 | `sonda_reasoning_effort.py` con la clave del titular, o la decisión de retirar los dos valores |
-| P12 | Instalar Python 3.12 en la máquina de Windows y repetir el gate, o cerrar el punto con Windows verificado en 3.13 |
+| P10 | Resuelto (2026-12-23): se retiran `xhigh` y `max` hasta poder medirlos |
+| P12 | Resuelto (2026-12-23): se cierra con Windows verificado en Python 3.13 |
 | P13 | Resuelto (2026-12-23): nombre latino y hebreo y color tradicional de cada Sefirá, y nombre planetario de Jésed y Guevurá hacia abajo. Queda repasar la tabla del punto |
-| P14 | Qué hacer con las dos direcciones de correo del historial y con la ruta de usuario de `gate-win11.out`; la descripción y los *topics* del repositorio; si se añaden `SECURITY.md` y `CONTRIBUTING.md`; y el cambio de visibilidad |
+| P14 | Resuelto (2026-12-23): de acuerdo con las cuatro recomendaciones. Quedan para el final la etiqueta `v1.2.0` y el cambio de visibilidad |
 
 El resto de los puntos se puede ampliar e implementar sin esperar.
 
@@ -476,6 +480,8 @@ Heredadas del §10 del plan 01. No tienen punto porque dependen de entornos que 
 - Que `os.unshare(CLONE_NEWUSER | CLONE_NEWNET)` esté disponible fuera del host de desarrollo. Lo resolvería ejecutar `tests/test_plan_01.py -k p09` en cada entorno de despliegue; donde no lo esté, los dos tests se saltan y `isolate_network` falla en cerrado.
 - El comportamiento de los vectores SQL en versiones de PostgreSQL y MySQL distintas de 16.16 y 8.0.46, y en otros motores. Lo resolvería repetir `docs/plans/01-sondas/sonda_sql_motores.py` con esos paquetes.
 - Que ningún usuario del motor tenga un Guevurá no determinista: el corte por estancamiento compara huellas de defectos y da por hecho que el mismo candidato produce el mismo veredicto. Por eso `stall_patience` nace desactivado en el motor.
+- Windows con Python 3.12 y 3.14: la máquina de medición solo tiene la 3.13 (P12). Lo resolvería repetir el gate con esos intérpretes.
+- Los valores `xhigh` y `max` de `reasoning_effort` (P10): retirados sin medir. Lo resolvería `sonda_reasoning_effort.py` con una clave.
 - Que el bucle con `LK_NBLCK` del P4 espere en Windows lo mismo que `flock` en Linux: está escrito desde Linux y lo resolverá repetir `sonda_cerrojo.py` en Windows tras la implementación.
 
 - La tabla de nombres hebreos, colores (escala de la Reina) y planetas del P13 procede del conocimiento del agente, no del repositorio. La resuelve el repaso del titular antes de implementar.
@@ -489,11 +495,12 @@ Fuera de este plan, como candidatos a un plan 03 de evolución (no son defectos)
 
 ## 6. Bloqueos abiertos
 
-Cuatro, tras la ampliación del 2026-12-23. `challenge-implementar` no arranca mientras quede alguno.
+Ninguno. Los cuatro que dejó la ampliación se resolvieron el 2026-12-23:
 
-| Punto | Qué falta | Quién lo resuelve |
-| :-- | :-- | :-- |
-| P3 | Decidir si `ZeroGCBuffer` gana el parámetro `lock_dir` (recomendación: sí) | El titular |
-| P12 | Elegir: instalar Python 3.12 en Windows y repetir el gate, o cerrar con Windows verificado en 3.13 | El titular |
-| P10 | `sonda_reasoning_effort.out` con su clave, o decidir retirar `xhigh` y `max` | El titular |
-| P14 | Cuatro decisiones: correos del historial, ruta de usuario, descripción y *topics*, y sección «Security» | El titular |
+| Punto | Cómo se resolvió |
+| :-- | :-- |
+| P3 | Decisión del titular: se añade `lock_dir` |
+| P4 | Medición en Windows 11: `OSError` a los 9,1 s; el defecto se confirma |
+| P10 | Decisión del titular: se retiran `xhigh` y `max` hasta poder medirlos |
+| P12 | Decisión del titular: se cierra con Windows verificado en Python 3.13 |
+| P14 | Decisión del titular: de acuerdo con las cuatro recomendaciones de publicación |
