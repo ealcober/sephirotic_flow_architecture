@@ -1,0 +1,2 @@
+[P5] unshare falla a profundidad 1 errno 1 | sandbox: False 125 '' 'SFA_NETWORK_NOT_ISOLATED'
+[P11] despacho completo: mediana 534 us (min 505, max 557) | una validacion de Guevura: mediana 229 us (min 223, max 251) | la segunda validacion es el 43 % del despacho con planificador simulado

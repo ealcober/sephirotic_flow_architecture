@@ -1,0 +1,3 @@
+plataforma: posix linux Linux-7.3.9-76070309-generic-x86_64-with-glibc2.39 | python 3.14.5
+ZeroGCBuffer.ipc_lock: retenido 12 s por otro proceso -> obtenido sin excepcion tras 12.0 s
+WriteAheadLogSink.materialize: retenido 12 s por otro proceso -> obtenido sin excepcion tras 12.0 s

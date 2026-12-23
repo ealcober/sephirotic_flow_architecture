@@ -1,0 +1,9 @@
+[G1] converge=True | llamadas que llegaron al handler=0 | observacion=[Turn 1 | search] TOOL_FAILURE {"code": "SOURCE_NOT_ALLOWED", "message
+[G2] max_graph_rewinds=2: estado=exhausted rondas=3 ejecuciones={'discover': 3, 'ver_a': 3, 'ver_b': 3}
+[G2] max_graph_rewinds=8: estado=exhausted rondas=9 ejecuciones={'discover': 9, 'ver_a': 9, 'ver_b': 9}
+[G3a] ejecuciones tras 1.er run=(('a', 1),) tras 2.o run=(('a', 1),)
+[G3b] TypeError fuera del grafo: isinstance() argument 2 cannot be a parameterized generic
+[G3c] hashes distintos del mismo payload con 3 semillas: 3
+[G4] 'SELECT secrets.secret FROM users AS "where", secrets': guard=ACEPTA | SQLite devuelve [('S',)]
+[G4] 'SELECT secret_amount FROM "order"': guard=ACEPTA | SQLite devuelve [(99,)]
+[G4] 'SELECT last_join, id FROM users': guard=["STEP[0] FORBIDDEN_SQL_TABLE: 'id'"] | SQLite devuelve [(2, 1)]
