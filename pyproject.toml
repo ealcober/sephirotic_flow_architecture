@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sephirotic-flow-architecture"
-version = "1.2.0"
+version = "1.3.0"
 description = "Sephirotic Flow Architecture (SFA): Zero-Dependency Deterministic State Machine & Symbolic AI Guardrail Pattern"
 readme = "README.md"
 requires-python = ">=3.12"

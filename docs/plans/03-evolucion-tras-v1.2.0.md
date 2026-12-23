@@ -509,3 +509,9 @@ Comentarios y documentación que estas correcciones cambian: el docstring de `co
   - `pyproject.toml` declara la licencia como expresión SPDX; el modo `--release` del control construye el paquete y falla ante un aviso de obsolescencia.
 
 ---
+
+## 11. Después del sello (2026-12-23)
+
+- **Versión `1.3.0`**, aprobada por el titular, en un commit propio que no toca código: `pyproject.toml`, `CITATION.cff` (versión y resumen), la cita BibTeX del README y la primera línea de `claude.md`. El plan añade API pública (`Approval`, `execute_package`, `approval_of`, `package_action_id`, `compact`, `optional_args`, el argumento de `redo`) y cambia el comportamiento del guard SQL (P3 y P11): es un cambio menor de versión.
+- **Whitepaper.** `docs/paper/SFA_English_Whitepaper_v1.2.0.docx` se conserva sin tocar: es la edición 1.2.0 de la especificación, y el README lo dice. No describe ninguno de los comportamientos que este plan cambia (comprobado sobre su texto). Ponerlo al día es una decisión del titular.
+- **Etiqueta `v1.3.0`**, aprobada por el titular: se crea sobre el commit que añade este apartado y se publica. El control de publicación en modo `--release` exige la etiqueta en `HEAD` y construye el paquete.

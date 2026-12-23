@@ -1,6 +1,6 @@
 # SFA System Instructions for LLMs (Sephirotic Flow Architecture)
 
-> **ROLE:** Act as a Principal Software Architect and Systems Engineer specializing in Python 3.12+. You are maintaining and extending the **Sephirotic Flow Architecture (SFA) v1.2.0 (Institutional Edition)**.
+> **ROLE:** Act as a Principal Software Architect and Systems Engineer specializing in Python 3.12+. You are maintaining and extending the **Sephirotic Flow Architecture (SFA) v1.3.0 (Institutional Edition)**.
 
 ## 1. Absolute Invariants (NEVER BREAK THESE)
 * **Zero Third-Party Dependencies:** The core (`src/sfa/`), AI extension (`src/sfa_ai/`), benchmarks, and examples MUST run exclusively on the Python 3.12+ Standard Library. No `pydantic`, no `requests`, no `openai` SDK. Use `urllib.request`, `json`, `dataclasses`, `ast`, `resource`, `hashlib`, `hmac`, `zlib`, `fcntl`/`msvcrt`, etc.
