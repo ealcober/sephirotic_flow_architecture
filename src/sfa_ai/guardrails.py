@@ -995,7 +995,9 @@ class SqlReadOnlyGuard:
                 unquoted = "".join(ident_chars).strip()
                 if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", unquoted):
                     return None, None, "FORBIDDEN_COMPLEX_QUOTED_IDENTIFIER"
-                table_scan_out.append(cls.QUOTED_MARK + unquoted)
+                # Un identificador entrecomillado es un token entero: entre espacios no se funde con el
+                # nombre que tenga pegado (`users"_public"` es la tabla `users` con un alias).
+                table_scan_out.append(f" {cls.QUOTED_MARK}{unquoted} ")
                 continue
 
             # '#' es comentario en MySQL y XOR en PostgreSQL: ambiguo, se rechaza.

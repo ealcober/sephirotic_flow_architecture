@@ -144,6 +144,10 @@ M: list[tuple[str, str, str, str, list[str]]] = [
     ("03-P7-compact", "src/sfa/assiah/sinks.py", '"PREPARED", self._approvals.get(action_id))', '"PREPARED", None)', ["tests/test_plan_03.py", "-k", "p7_"]),
     ("03-P7-aborted", "src/sfa/assiah/sinks.py", "            self._approvals.pop(action_id, None)\n", "            pass\n", ["tests/test_plan_03.py", "-k", "p7_"]),
     ("03-P7-approver", "src/sfa/briah/contracts.py", "        if not self.approver:\n", "        if False:\n", ["tests/test_plan_03.py", "-k", "p7_"]),
+    # --- plan 03, revision
+    ("03-P11", "src/sfa_ai/guardrails.py", 'table_scan_out.append(f" {cls.QUOTED_MARK}{unquoted} ")', "table_scan_out.append(cls.QUOTED_MARK + unquoted)", ["tests/test_plan_03.py", "-k", "p11_"]),
+    ("03-P6-stale", "src/sfa/assiah/sinks.py", "            for record in self._wal.recover_records():\n                self._apply(record)\n            records = [\n", "            records = [\n", ["tests/test_plan_03.py", "-k", "p6_"]),
+    ("03-P7-types", "src/sfa/assiah/sinks.py", "not all(isinstance(v, str) for v in dataclasses.astuple(approval))", "False", ["tests/test_plan_03.py", "-k", "p7_"]),
 ]
 
 bad = 0

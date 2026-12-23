@@ -2,7 +2,7 @@
 
 - **Fecha:** 2026-12-23
 - **Origen:** decisión del titular al cerrar el [plan 02](02-arreglos-y-pendientes-del-plan-01.md): lo que aquel dejó como defecto con fecha, como afirmación sin verificar o como mejora pasa a este plan.
-- **Estado del documento:** ampliado con `/challenge-ampliar` e implementado con `/challenge-implementar` (2026-12-23). Los nueve puntos están en `IMPLEMENTADO`; no queda ningún bloqueo (§6). El informe de implementación es el §8. La evidencia del esqueleto se verificó contra el código sobre `71d78ea` (etiqueta `v1.2.0`).
+- **Estado del documento:** ampliado con `/challenge-ampliar` e implementado con `/challenge-implementar` (2026-12-23). Auditado y sellado con `/challenge-revision` (2026-12-23): los once puntos están en `AUDITADO`; no queda ningún bloqueo (§6). El informe de implementación es el §8, la medición de Windows el §9 y la revisión el §10. La evidencia del esqueleto se verificó contra el código sobre `71d78ea` (etiqueta `v1.2.0`).
 - **Evidencia medida:** las sondas de [`03-sondas/`](03-sondas/) son de solo lectura y miden `94b5881`, que tiene el mismo código que la etiqueta: [`sonda_local.py`](03-sondas/sonda_local.py) trabaja sobre copias exportadas y [`sonda_tabla_mayusculas.py`](03-sondas/sonda_tabla_mayusculas.py) sobre PostgreSQL 16.16 y MySQL 8.0.46 reales. Cada una lleva su predicción escrita en la cabecera. Describen el estado anterior a la implementación.
 - **Reglas:** las del proyecto (`claude.md`, sección 1) y el invariante rector: Kéter, Jojmá y Biná actúan como una sola unidad y el flujo conserva la dirección del Tzimtzum.
 
@@ -36,8 +36,8 @@
      `T=$(mktemp -d) && git ls-files -z | xargs -0 cp --parents -t "$T" && python -m pip wheel "$T" --no-deps -w "$T/out" -v 2>&1 | grep -c SetuptoolsDeprecationWarning; unzip -p "$T"/out/*.whl '*/METADATA' | grep '^License'`
      imprime `0`, `License-Expression: MIT` y `License-File: LICENSE`.
   5. **Documentación.** README y `claude.md` no nombran `setuptools` ni el formato de la licencia en el empaquetado (`grep -n setuptools README.md claude.md`: 0 líneas): no cambian. `CITATION.cff:9` ya dice `license: MIT`.
-  - **Cierre.** Verificado contra `pyproject.toml:2` y `:11` y con la sonda (tres construcciones y dos entornos nuevos). No se cayó ninguna afirmación del esqueleto. Queda abierta la medición de Windows, del titular, tras implementar.
-- **Estado:** IMPLEMENTADO
+  - **Cierre.** Verificado contra `pyproject.toml:2` y `:11` y con la sonda (tres construcciones y dos entornos nuevos). No se cayó ninguna afirmación del esqueleto. La medición de Windows, hecha por el titular tras implementar, está en el §9.
+- **Estado:** AUDITADO
 
 #### P2. El test de los comandos del README escribe en el repositorio
 - **Evidencia:** `tests/test_readme_commands.py` lanza cada comando con `cwd` en la raíz. `ex04` y `ex06` escriben en `data/ledger.wal` y `data/ai_ledger.wal` ([ex04 main.py:159](../../examples/ex04_wal_resilient_ledger/main.py#L159), [ex06 main.py:206](../../examples/ex06_hybrid_ledger_ai_pipeline/main.py#L206)), y cada ejecución añade registros al mismo fichero. `data/` está en `.gitignore`. Medido el 2026-12-23: los dos ficheros pesan 11 568 y 18 810 bytes tras las corridas de esta fecha.
@@ -56,7 +56,7 @@
   4. **Tests.** Cambia `tests/test_readme_commands.py::test_readme_command_runs_as_written`: antes y después de cada comando tomará una instantánea del repositorio (`os.walk` desde `ROOT`, ruta relativa → tamaño, sin entrar en `.git`, `.venv`, `__pycache__`, `.pytest_cache`, `.mypy_cache` ni `.ruff_cache`) y exigirá que sean iguales. El subproceso llevará `PYTHONDONTWRITEBYTECODE=1`. La instantánea incluye lo que git ignora, y no depende de git: funciona también en una copia exportada. **Aceptación:** `pytest tests/test_readme_commands.py -q` pasa dos veces seguidas y `ls -l data/` muestra los mismos tamaños antes y después (hoy, 11 568 y 18 810 bytes).
   5. **Documentación.** README y `claude.md` no nombran `data/` (`grep -n "data/" README.md claude.md`: 0 líneas): no cambian.
   - **Cierre.** Verificado contra `ex04 main.py:159`, `ex06 main.py:206` y la sonda (dos pasadas de los 10 comandos). Se resolvió la decisión que el esqueleto dejaba al challenge: se corrigen los ejemplos. No queda nada abierto.
-- **Estado:** IMPLEMENTADO
+- **Estado:** AUDITADO
 
 ### 1.2 Afirmaciones sin verificar que necesitan una medición
 
@@ -77,7 +77,7 @@
      Dos remedios. Un parámetro que active la comparación exacta deja el hueco abierto para quien no lo active. El elegido no necesita saber el motor: **la lista se guarda literal, y una tabla se acepta si su grafía exacta está en la lista y cada parte sin comillas va en minúsculas.** Un nombre sin comillas y en minúsculas designa la misma tabla en las tres semánticas; uno entrecomillado se compara tal cual. Medido sobre los mismos vectores: 0 huecos, y los dos controles se siguen aceptando.
 
      Coste, medido sobre una copia con la regla aplicada (`sonda_local.out`, sección P3): falla 1 test de 300, el que afirmaba el plegado (`tests/test_plan_02.py:83`). Una consulta que escriba `FROM Users` se rechaza con un mensaje que dice cómo corregirla. El sesgo pasa de optimista a conservador. No se añade un parámetro para volver a plegar: se añadirá cuando un integrador lo pida.
-  2. **Verificación.** Cambia el comportamiento público en dos cosas: un nombre sin comillas con mayúsculas se rechaza, y un nombre con mayúsculas en `allowed_tables` solo se alcanza entrecomillado. Las marcas de comillas llegan por partes al comparador (`app."Users"` → `app` sin marca y `Users` con ella; medido con `_extract_referenced_tables`), así que la regla se aplica a cada parte de un nombre cualificado. Los motores que pliegan a mayúsculas quedan fuera del conjunto verificado (§5). Sin bloqueos.
+  2. **Verificación.** Cambia el comportamiento público en dos cosas: un nombre sin comillas con mayúsculas se rechaza, y un nombre con mayúsculas en `allowed_tables` solo se alcanza entrecomillado. Las marcas de comillas llegan por partes al comparador (`app."Users"` → `app` sin marca y `Users` con ella; medido con `_extract_referenced_tables`), así que la regla se aplica a cada parte de un nombre cualificado. Un identificador entrecomillado pegado a otro nombre sin punto (`users"_public"`) es otro caso: lo trata P11. Los motores que pliegan a mayúsculas quedan fuera del conjunto verificado (§5). Sin bloqueos.
   3. **Implementación** (en `src/sfa_ai/guardrails.py`).
      - [guardrails.py:915](../../src/sfa_ai/guardrails.py#L915): `frozenset(allowed_tables)`, sin pasar a minúsculas.
      - [guardrails.py:1193-1199](../../src/sfa_ai/guardrails.py#L1193-L1199): se sustituye la comparación por
@@ -100,7 +100,7 @@
      - **Aceptación:** `pytest tests/test_plan_03.py tests/test_plan_02.py -k "p3_ or p16"` pasa, y `sonda_tabla_mayusculas.py`, repetida sobre los motores reales, termina con `hoy 0` en la línea de vectores que un motor lee y el guard acepta. `sonda_sql_motores.py` sigue dando 0.
   5. **Documentación.** En README (fila «Database Boundary», [README.md:184](../../README.md#L184)) y en `claude.md` ([claude.md:21](../../claude.md#L21)), la frase «a quoted table name is compared exactly against `allowed_tables`» pasa a: «table names are compared verbatim against `allowed_tables`: a quoted name must match exactly, and an unquoted name is accepted only in lowercase, the spelling that names the same table whether the engine folds case (PostgreSQL), ignores it (SQLite) or preserves it (MySQL on Linux)».
   - **Cierre.** Verificado contra `guardrails.py:915` y `:1195`, con dos motores reales y SQLite. La afirmación sin verificar del §5 queda medida y confirmada. No queda nada abierto.
-- **Estado:** IMPLEMENTADO
+- **Estado:** AUDITADO
 
 #### P4. Los valores `xhigh` y `max` de `reasoning_effort` se retiraron sin medirlos
 - **Evidencia:** el plan 02 (P10) los retiró del tipo porque no había clave para medirlos. `docs/plans/02-sondas/sonda_reasoning_effort.py` hace cuatro llamadas reales y pequeñas: un control con `medium`, una por cada valor en duda y un control negativo con un valor inventado.
@@ -115,7 +115,7 @@
   4. **Tests.** Nuevo `tests/test_plan_03.py::test_p4_accepted_efforts_reach_the_payload`, con un caso para `xhigh` y otro para `max`: `build_gpt61_sol_planner(reasoning_effort=<valor>, api_key="sk-test").build_request_payload(...)` devuelve un cuerpo con `{"reasoning": {"effort": <valor>}}`, como hace `tests/test_ai_adapters.py:19-25` con `high`. **Aceptación:** `pytest tests/test_plan_03.py -k p4_` pasa y `mypy src tests` no da errores con esos valores escritos como literales.
   5. **Documentación.** En `claude.md` ([claude.md:20](../../claude.md#L20)), la frase «`reasoning_effort` accepts `low`, `medium` and `high`» pasa a «`reasoning_effort` accepts `low`, `medium`, `high`, `xhigh` and `max`».
   - **Cierre.** Verificado contra `adapters.py:50`, `:133` y `:290` y con cuatro llamadas reales a la API. La medición cierra lo que el plan 02 dejó sin verificar: la API acepta los dos valores. No queda nada abierto.
-- **Estado:** IMPLEMENTADO
+- **Estado:** AUDITADO
 
 ### 1.3 Mejoras
 
@@ -143,7 +143,7 @@ No son defectos: el sistema hace lo que su documentación dice.
   4. **Tests.** Nuevo `tests/test_plan_03.py::test_p5_optional_argument_is_accepted_and_unknown_is_rejected`: con `required_args={"query"}` y `optional_args={"limit"}`, la llamada con `query` sola y la llamada con `query` y `limit` llegan al `handler` con sus argumentos; con `query` y `offset` devuelve `INVALID_ARGUMENTS` con `sobran ['offset']`; con `limit` sola, `faltan ['query']`. Los tests `p06` del plan 01 no cambian. Arnés de reversiones: la mutación `P6-args` ([reversiones.py:68](01-sondas/reversiones.py#L68)) se pone al día con la línea `if missing or extra:`, y se añade una que ignora `optional_args`. **Aceptación:** `pytest tests/test_plan_03.py tests/test_plan_01.py -k "p5_ or p06"` pasa.
   5. **Documentación.** En `claude.md` ([claude.md:22](../../claude.md#L22)) y en README, en sus dos apariciones ([README.md:23](../../README.md#L23) y [README.md:183](../../README.md#L183)), «argument shape» pasa a «argument shape (required and declared optional arguments)».
   - **Cierre.** Verificado contra `harness.py:34-41` y `:69-76` y con la sonda. No se cayó ninguna afirmación. No queda nada abierto.
-- **Estado:** IMPLEMENTADO
+- **Estado:** AUDITADO
 
 #### P6. `IdempotentActionLog` no se puede compactar
 - **Evidencia:** `WriteAheadLogSink` tiene `compact` ([sinks.py:283](../../src/sfa/assiah/sinks.py#L283)); `IdempotentActionLog` ([sinks.py:342](../../src/sfa/assiah/sinks.py#L342)) no lo usa: cada acción deja dos registros para siempre y el registro se relee entero al abrir.
@@ -163,6 +163,11 @@ No son defectos: el sistema hace lo que su documentación dice.
      def compact(self) -> int:
          """Reescribe el log con un registro por accion que consta. Devuelve cuantas conserva."""
          with self._lock:
+             # El fichero manda sobre la memoria (revision, §10): se relee antes de reescribir.
+             self._states.clear()
+             self._approvals.clear()
+             for record in self._wal.recover_records():
+                 self._apply(record)
              records = [
                  json.dumps({"action": action_id, "phase": "COMMITTED" if state == "committed" else "PREPARED"}, sort_keys=True)
                  for action_id, state in self._states.items()
@@ -177,7 +182,7 @@ No son defectos: el sistema hace lo que su documentación dice.
      - **Aceptación:** `pytest tests/test_plan_03.py -k p6_` pasa.
   5. **Documentación.** En README ([README.md:21](../../README.md#L21)) y en `claude.md` ([claude.md:17](../../claude.md#L17)), tras la frase de `IdempotentActionLog`: «`compact()` rewrites the log with one record per recorded action (committed or in doubt); re-anchor `head()` after compacting.»
   - **Cierre.** Verificado contra `sinks.py:283` y `:342-401` y con la sonda. La mejora medida (9,4 veces) es mayor que el factor 2 que sugiere el esqueleto. No queda nada abierto.
-- **Estado:** IMPLEMENTADO
+- **Estado:** AUDITADO
 
 #### P7. La aprobación humana solo la hace cumplir el ejemplo
 - **Evidencia:** la librería copia `require_human_approval` al paquete ([graph.py:329](../../src/sfa/yetzirah/graph.py#L329)) y quien la aplica es `ex07.publish` ([ex07 main.py:172](../../examples/ex07_research_graph_pipeline/main.py#L172)). La documentación lo dice así.
@@ -216,7 +221,7 @@ No son defectos: el sistema hace lo que su documentación dice.
      - [README.md:93](../../README.md#L93), última frase: «`requires_human_approval` travels in the package and `IdempotentActionLog.execute_package()` enforces it: the effect runs only with an `Approval` that names the artifact's content hash, and the approval is recorded with the action in the WAL.»
      - `claude.md` ([claude.md:17](../../claude.md#L17)): la misma frase, tras la de `derive_action_id()`. `Approval` se añade a la lista de contratos de Briah en README ([README.md:58](../../README.md#L58)). En `claude.md`, la frase de `requires_human_approval` está en la línea 15 y la de `derive_action_id()` en la 17: las dos se ponen al día.
   - **Cierre.** Verificado contra `graph.py:329`, `ex07 main.py:157-174`, `test_architecture.py:27-30` y `sinks.py:358-373`. Con la decisión del titular no queda nada abierto.
-- **Estado:** IMPLEMENTADO
+- **Estado:** AUDITADO
 
 #### P8. `redo()` no vuelve a ejecutar el efecto externo de un despacho
 - **Evidencia:** `redo()` llama a `before_commit` y no a `external_materialize` ([engine.py:643-651](../../src/sfa/yetzirah/engine.py#L643-L651)), que es un argumento de cada despacho y no un *hook* del motor. La consecuencia para quien combina `undo()` con compensación y después `redo()` no está medida.
@@ -247,7 +252,7 @@ No son defectos: el sistema hace lo que su documentación dice.
      - **Aceptación:** `pytest tests/test_plan_03.py tests/test_architecture.py -k "p8_ or redo"` pasa.
   5. **Documentación.** En README ([README.md:19](../../README.md#L19)) y en `claude.md` ([claude.md:10](../../claude.md#L10)), tras la frase que describe qué pasa cuando `external_materialize` lanza: «`redo()` runs Phase 1 again: `before_commit` and the `external_materialize` passed to `redo()`. A dispatch's own `external_materialize` is not stored; pass the effect to `redo()` when the undone dispatch carried one.»
   - **Cierre.** Verificado contra `engine.py:643-659` y `reconciler.py:260-262` y con la sonda. Queda determinado lo que el esqueleto dejaba «por determinar»: camino abierto de sesgo optimista. No queda nada abierto.
-- **Estado:** IMPLEMENTADO
+- **Estado:** AUDITADO
 
 ### 1.4 Hallazgos de la ampliación
 
@@ -264,7 +269,39 @@ No son defectos: el sistema hace lo que su documentación dice.
   4. **Tests.** Nuevo `tests/test_examples.py::test_ex07_publication_id_depends_on_content`: dos corridas de `build_pipeline` con el corpus de la demostración dan el mismo identificador, y una con otro corpus da uno distinto. Arnés de reversiones: una mutación que devuelve la fórmula anterior. **Aceptación:** `pytest tests/test_examples.py -k ex07` pasa y `python -m benchmarks.eval_workflows` termina con código 0.
   5. **Documentación.** README y `claude.md` no describen `publication_id` (`grep -n publication_id README.md claude.md`: 0 líneas): no cambian.
   - **Cierre.** Verificado contra `ex07 main.py:157-159` y con la sonda. No queda nada abierto.
-- **Estado:** IMPLEMENTADO
+- **Estado:** AUDITADO
+
+### 1.5 Hallazgos de la revisión
+
+#### P10. El control de publicación no ve una ruta personal escrita con barra invertida
+- **Evidencia:** las dos salidas de Windows del §9 llevaban `rootdir: \\wsl.localhost\Ubuntu-26.04\home\<usuario>\code\…` con el usuario de Linux del titular, y `control_publicacion.py` pasaba con 0 comprobaciones fallidas: su patrón buscaba `/home/<usuario>/` solo con barra normal.
+- **Daño:** hay daño hoy, pequeño: el usuario quedó publicado en `0d3d270`. Es el mismo nombre que su usuario público de GitHub.
+- **Sesgo:** optimista: el control dice «sin rutas de usuario» con una dentro.
+- **Falsación:** que el control falle con una ruta `\home\<usuario>\` en un fichero versionado, y pase cuando el usuario está sustituido por `<user>`.
+- **Remedio (control y salidas):** ampliar el patrón a las dos barras y sustituir el usuario en las dos salidas.
+- **Ampliación:**
+  1. **Challenge.** El patrón pasa a aceptar barra normal o invertida en `home` y en `media`. La alternativa de sustituir solo las salidas dejaría el control igual de ciego para la próxima corrida.
+  2. **Verificación.** Con el patrón ampliado y antes de sustituir, el control falla y nombra exactamente las dos salidas, sin falsos positivos en los 125 ficheros versionados. Tras sustituir, 0 comprobaciones fallidas. El historial conserva la ruta en `0d3d270`: no se reescribe, por la misma decisión del titular sobre `gate-win11.out` (§3). Sin bloqueos.
+  3. **Implementación.** `docs/plans/02-sondas/control_publicacion.py`: `PERSONAL_PATHS` con `[\\/]home[\\/]…` y `[\\/]media[\\/]…`. En `gate-win11-py312.out` y `gate-win11-py314.out`: `\home\<user>\` y una segunda línea de nota que lo declara.
+  4. **Tests.** El control es su propia guarda. **Aceptación:** `python docs/plans/02-sondas/control_publicacion.py --pre-commit` termina con `comprobaciones fallidas: 0`, y con la ruta original en una de las salidas termina con 1.
+  5. **Documentación.** Ninguna: el README no describe el control.
+  - **Cierre.** Verificado ejecutando el control antes y después de la sustitución. No queda nada abierto.
+- **Estado:** AUDITADO
+
+#### P11. Un identificador entrecomillado pegado a otro nombre salta la lista de tablas del guard SQL
+- **Evidencia:** para el motor, `users"_public"` es la tabla `users` con el alias `_public`. El guard emitía el identificador entrecomillado sin separarlo de lo que tuviera pegado y leía un solo nombre, `users_public`. Medido en motores reales con `secrets` prohibida y `secrets_public` permitida ([`sonda_identificador_pegado.out`](03-sondas/sonda_identificador_pegado.out); 0 celdas fuera de la predicción): **6 vectores que un motor lee y el guard acepta**, repartidos entre PostgreSQL 16.16, MySQL 8.0.46 y SQLite 3.45.1. La `v1.2.0` ya lo aceptaba (medido sobre `git archive v1.2.0`). Apareció en la revisión, al releer la regla por partes de P3.
+- **Daño:** camino abierto: exige una tabla permitida cuyo nombre empiece o acabe con el de una prohibida (`users` y `users_public`, `orders` y `orders_summary`).
+- **Sesgo:** optimista.
+- **Falsación:** que el guard rechace los seis vectores y siga aceptando un nombre entrecomillado entero y un nombre cualificado con partes entrecomilladas.
+- **Remedio (código):** un identificador entrecomillado es un token entero.
+- **Ampliación:**
+  1. **Challenge.** La causa está en el lexer, no en la comparación: `_scrub_sql` escribía la marca y el nombre sin separador, y el patrón de tokens admite la marca dentro de un token. Se corrige donde nace: el identificador entrecomillado se emite entre espacios. Los comentarios y los espacios en blanco pegados ya se bloqueaban (medido: `users/**/_public`, tabulador y salto de página).
+  2. **Verificación.** Un nombre cualificado sigue llegando entero: el patrón que compacta `schema . tabla` absorbe los espacios a los dos lados del punto (`"app" . users`, `app . "Users"`, `"app"."users"`). Las funciones y los catálogos prohibidos se buscan con `\s*` antes del paréntesis: el espacio nuevo no los esconde. La suite completa pasa sin cambios con la corrección aplicada. Sin bloqueos.
+  3. **Implementación** (en `src/sfa_ai/guardrails.py`, `_scrub_sql`): `table_scan_out.append(f" {cls.QUOTED_MARK}{unquoted} ")`, con un comentario que dice por qué.
+  4. **Tests.** Nuevos, en `tests/test_plan_03.py`: `test_p11_quoted_identifier_does_not_merge_with_adjacent_name` (7 consultas), `test_p11_quoted_and_qualified_names_are_still_read_whole` y `test_p11_sqlite_reads_the_forbidden_table_with_these_spellings`, que ejecuta los vectores en SQLite y comprueba que el motor devuelve la tabla prohibida. Arnés de reversiones: mutación `03-P11`. **Aceptación:** `pytest tests/test_plan_03.py -k p11_` pasa, y `sonda_identificador_pegado.py` sobre los motores reales termina con 0 vectores que un motor lee y el guard acepta ([`sonda_identificador_pegado_tras_p11.out`](03-sondas/sonda_identificador_pegado_tras_p11.out)).
+  5. **Documentación.** README y `claude.md`: «Quoted identifiers are never read as keywords, cannot contain a dot and are tokens of their own (`users"_public"` is the table `users` with an alias)».
+  - **Cierre.** Verificado con tres motores reales antes y después de la corrección. No queda nada abierto.
+- **Estado:** AUDITADO
 
 ---
 
@@ -281,13 +318,13 @@ No son defectos: el sistema hace lo que su documentación dice.
 
 | Punto | Qué hace falta | Recomendación |
 | :-- | :-- | :-- |
-| P1 y P2 | Repetir el gate en Windows sobre el commit de implementación y dejar la salida en `docs/plans/03-sondas/gate-win11.out` | Con el mismo protocolo de las mediciones del plan 02; el sello espera a esa salida |
 | P2 | La carpeta `data/` que ya existe en su árbol de trabajo | Borrarla: es salida de demostración, git la ignora y los ejemplos dejan de usarla |
 | §2 | Decidir si las dos propuestas pasan a ser puntos | Ninguna de las dos, por lo dicho en el §2 |
-| Versión | Qué versión lleva el código tras este plan | `1.3.0`, en un commit propio tras el sello: el plan añade API pública y endurece el guard SQL |
 
 **Decisiones ya tomadas.**
 
+- 2026-12-23: el titular aprueba la versión `1.3.0` y su etiqueta, en un commit propio tras el sello.
+- 2026-12-23: el titular mide el gate en Windows 11 sobre el commit de implementación (§9).
 - 2026-12-23: el titular ejecuta la sonda de `reasoning_effort` con su clave (P4) y adopta el diseño de la aprobación humana escrito en P7.
 - 2026-12-23: el titular acepta que el nombre de su cuenta de Windows quede en las tres versiones antiguas de `gate-win11.out` que conserva el historial (`dd9e8a3`, `c7a556d`, `ea5450c`). El historial no se reescribe.
 
@@ -309,7 +346,8 @@ No son defectos: el sistema hace lo que su documentación dice.
 
 - Los valores `none` y `minimal` de `reasoning_effort` (P4): la API los enumera como admitidos en su mensaje de error; no se han probado con una llamada.
 - Que la construcción del paquete falle a partir del 2027-02-18 (P1): lo afirma el aviso de `setuptools`; no se puede medir antes de esa fecha.
-- Que `ex04` y `ex06` limpien su directorio temporal en Windows (P2): `ex07` y `ex08` lo hacen con el mismo patrón; lo confirmará el gate de Windows tras implementar.
+- El gate de Windows de este plan desde un clon en NTFS: la medición del §9 se hizo con el repositorio en el sistema de ficheros de WSL, accedido desde Windows. Los directorios temporales de los tests y de los ejemplos sí estaban en NTFS.
+- Las correcciones de la revisión (P11 y los remedios de P6 y P7) en Windows: son posteriores a la medición del §9 y no usan nada propio de una plataforma.
 - El comportamiento del guard SQL en motores que pliegan a mayúsculas los nombres sin comillas (P3): el conjunto verificado es SQLite 3, PostgreSQL 16 y MySQL 8.0.
 - Que `benchmarks/eval_workflows.py` use un log nuevo en cada escenario (P9): no se leyó; el daño de P9 se describe solo para `ex07`.
 
@@ -377,6 +415,97 @@ Implementado sobre `8972fa0`, en el orden del §4. Línea base: mypy sin errores
 
 **Queda abierto.**
 
-- El gate de Windows sobre el commit de implementación (P1 y P2), del titular: salida en `docs/plans/03-sondas/gate-win11.out`.
+- El gate de Windows sobre el commit de implementación (P1 y P2), del titular: medido, §9.
 - Las afirmaciones del §5.
 - El plan se cierra con `/challenge-revision`.
+
+---
+
+## 9. Medición en Windows 11 tras la implementación (2026-12-23)
+
+Ejecutada por el titular sobre `a8d4da2`, el commit de implementación (commit `0d3d270`), con un entorno virtual nuevo por versión:
+
+| | Python 3.12.10 | Python 3.14.11 |
+| :-- | :-- | :-- |
+| mypy | Sin errores en 53 ficheros | Sin errores en 53 ficheros |
+| ruff | `All checks passed!` | `All checks passed!` |
+| pytest | 299 passed, 17 skipped, 0 failed | 299 passed, 17 skipped, 0 failed |
+| 8 ejemplos | `exit=0` en los 8 | `exit=0` en los 8 |
+| Avisos de `setuptools` al instalar y al construir | 0 y 0 | 0 y 0 |
+| METADATA de la rueda | `License-Expression: MIT`, `License-File: LICENSE` | Igual |
+| Carpeta `data/` tras la corrida | No existe | No existe |
+
+Salidas: [`gate-win11-py312.out`](03-sondas/gate-win11-py312.out) y [`gate-win11-py314.out`](03-sondas/gate-win11-py314.out). Coinciden con la predicción: 299 + 17 = 316, la misma suma que en Linux sobre ese commit, y los 17 saltados son los mismos que en las mediciones del plan 02. Con ellas quedan medidos en Windows P1 (instalación y construcción sin avisos) y P2 (`ex04` y `ex06` terminan con código 0 y no dejan nada en el repositorio).
+
+Condición de la medición: el repositorio estaba en el sistema de ficheros de WSL, accedido desde Windows (`\\wsl.localhost\…`), con el Python de Windows y los directorios temporales en NTFS. El aviso de mypy sobre su caché (`database is locked`) viene de ahí y no cambia el resultado (§5).
+
+---
+
+## 10. Revisión zero-trust (challenge-revision, 2026-12-23)
+
+Auditado `a8d4da2` contra el código, sin fiarse del §8. Después de él solo hay un commit, `0d3d270`, que añade las dos salidas de Windows.
+
+### 10.1 Hallazgos y remediación
+
+| Severidad | Punto | Hallazgo | Remedio | Medición |
+| :-- | :-- | :-- | :-- | :-- |
+| `BLOQUEANTE` | P3 → P11 | Un identificador entrecomillado pegado a otro nombre se leía como un solo nombre: `users"_public"` pasaba por `users_public`. Dejaba en falso el «0 huecos» de P3. Ya estaba en la `v1.2.0` | El lexer emite el identificador entrecomillado como token entero (P11) | 6 huecos → 0 en PostgreSQL, MySQL y SQLite |
+| `BLOQUEANTE` | P6 | `compact()` reescribía el log desde la memoria de la instancia. Con otra instancia sobre el mismo fichero, borraba las acciones que esta hubiera registrado y dejaba repetirlas | `compact()` relee el fichero antes de reescribirlo | `test_p6_compact_from_a_stale_instance_keeps_actions_recorded_by_another` |
+| `MENOR` | P7 | Una aprobación releída del log con campos que no son cadenas se aceptaba como `Approval` | Es un registro inválido: `WalIntegrityError` | Caso añadido a `test_p7_aborted_action_forgets_its_approval_and_bad_approval_is_an_integrity_error` |
+| `MENOR` | P8 | Ningún test fijaba que `redo()` sin historial no ejecuta el efecto. El código lo hacía bien | Aserción añadida a `test_p8_redo_without_effect_replays_only_engine_hooks` | — |
+| `MENOR` | P1, P2 | El plan citaba una salida de Windows (`gate-win11.out`) y son dos, una por versión de Python | Citas corregidas; resultados en el §9 | — |
+| `MENOR` | P10 | Las dos salidas de Windows llevaban una ruta con el usuario de Linux y el control de publicación no la veía | Patrón ampliado y usuario sustituido (P10) | El control falla con la ruta y pasa sin ella |
+
+Comentarios y documentación que estas correcciones cambian: el docstring de `compact()` no cambia; README y `claude.md` dicen que `compact()` relee el log y que un identificador entrecomillado es un token entero.
+
+### 10.2 Verificación
+
+- **Diff contra plan.** Los 25 ficheros de `a8d4da2` corresponden a un punto; ningún punto quedó sin cambio.
+- **Conexiones.** `publish` y `publication_id` no tienen ninguna referencia en `src/`, `tests/`, `examples/`, `benchmarks/`, README ni `claude.md`. `redo()` solo se llama desde los tests. Las cinco construcciones de `ToolSpec` anteriores al plan pasan sus argumentos por posición y siguen válidas. `SqlReadOnlyGuard(allowed_tables=…)` solo se construye en los tests y en el ejemplo del README, con nombres en minúsculas. Assiah importa Briah y la regla de capas lo permite (`tests/test_architecture.py`).
+- **Criterios de aceptación.** Ejecutados los de P1 a P9 y P11 tal como están escritos, sobre el código corregido: todos pasan. P1: 0 avisos y `License-Expression: MIT`. P2: `data/` conserva sus tamaños tras dos pasadas.
+- **Reversión.** Arnés sobre una copia exportada del índice: **122 mutaciones, 0 sin detectar** ([`reversiones.out`](03-sondas/reversiones.out)), tres de ellas nuevas de la revisión.
+- **Motores reales.** Con el guard final, en PostgreSQL 16.16 y MySQL 8.0.46: [`sonda_identificador_pegado_tras_p11.out`](03-sondas/sonda_identificador_pegado_tras_p11.out), [`sonda_tabla_mayusculas_tras_p3.out`](03-sondas/sonda_tabla_mayusculas_tras_p3.out) y [`sonda_sql_motores.out`](03-sondas/sonda_sql_motores.out) dan 0 vectores que un motor lee y el guard acepta.
+- **Gate.** mypy sin errores en 53 ficheros, ruff limpio y **`325 passed, 1 skipped`** en Python 3.14 y en 3.12.
+- **Control de publicación.** `--pre-commit`: 0 comprobaciones fallidas.
+
+### 10.3 Afirmaciones que se cayeron en la revisión
+
+- **P3, ampliación:** «Las marcas de comillas llegan por partes al comparador». Era cierto para los nombres con punto y falso para dos identificadores pegados sin punto. *Lección:* una regla que se aplica «por partes» vale lo que valga el corte en partes; hay que medir el lexer, no solo la comparación.
+- **P3, informe de implementación:** «0 vectores que un motor lee y el guard acepta». Era cierto para los vectores de mayúsculas y no para el guard: había 6 más. *Lección:* «0 huecos» es una afirmación sobre los vectores probados.
+- **P6, ampliación:** «La restricción de un proceso por registro sigue vigente» daba por cubierta la compactación. Con una instancia desfasada, `execute` repite una acción y `compact` la borraba del log. *Lección:* una operación que reescribe el fichero no hereda las restricciones de una que solo añade.
+- **Control de publicación, plan 02:** «rutas de usuario en ficheros versionados: OK» con una ruta dentro. *Lección:* un patrón de rutas se prueba con las dos barras.
+
+---
+
+## SELLO DE AUDITORÍA (challenge-revision)
+
+- **Estado**: SELLADO Y AUDITADO
+- **Alcance verificado**: `P1` a `P11` (100 % conformes)
+- **Archivos auditados**:
+  - Código: `pyproject.toml`, `src/sfa/__init__.py`, `src/sfa/assiah/sinks.py`, `src/sfa/briah/contracts.py`, `src/sfa/yetzirah/engine.py`, `src/sfa_ai/adapters.py`, `src/sfa_ai/guardrails.py`, `src/sfa_ai/harness.py`.
+  - Ejemplos y benchmark: `examples/ex04_wal_resilient_ledger/main.py`, `examples/ex06_hybrid_ledger_ai_pipeline/main.py`, `examples/ex07_research_graph_pipeline/main.py`, `benchmarks/eval_workflows.py`.
+  - Tests: `tests/test_plan_03.py`, `tests/test_plan_02.py`, `tests/test_examples.py`, `tests/test_readme_commands.py`.
+  - Documentación: `README.md`, `claude.md`.
+  - Sondas, arnés y control: `docs/plans/01-sondas/reversiones.py`, `docs/plans/02-sondas/control_publicacion.py`, `docs/plans/02-sondas/sonda_reasoning_effort.py` y `docs/plans/03-sondas/`.
+- **Símbolos y conexiones sellados**:
+  - `guardrails.py::SqlReadOnlyGuard._scrub_sql` (identificador entrecomillado como token entero) -> `_extract_referenced_tables` y la comparación con `allowed_tables` en `check_plan`.
+  - `guardrails.py::SqlReadOnlyGuard.__init__` (`allowed_tables` literal) -> `check_plan`; ejemplo del README.
+  - `engine.py::SephiroticEngine.redo(external_materialize)` -> solo tests; `SwarmOrchestrator` expone `rollback()` y no `redo()`.
+  - `harness.py::ToolSpec.optional_args` -> `HarnessPolicyGate.invoke`; tests (`ex08` construye `ToolSpec` sin él).
+  - `sinks.py::package_action_id` -> `IdempotentActionLog.execute_package`, `benchmarks/eval_workflows.py`, tests.
+  - `sinks.py::IdempotentActionLog.execute_package` y `approval_of` -> `ex07`, `benchmarks/eval_workflows.py`, tests.
+  - `sinks.py::IdempotentActionLog.compact` -> tests; relee con `WriteAheadLogSink.recover_records` y escribe con `WriteAheadLogSink.compact`.
+  - `contracts.py::Approval` -> `sinks.py`, `sfa/__init__.py`, `ex07`, `benchmarks/eval_workflows.py`.
+  - `adapters.py::LLMConfig.reasoning_effort` y `build_gpt61_sol_planner` -> cuerpo de la petición (`reasoning.effort`).
+  - `control_publicacion.py::PERSONAL_PATHS` y la comprobación de construcción del modo `--release`.
+- **Verificación técnica**: Tests [OK] (325 passed, 1 skipped en Python 3.14 y 3.12; Windows 11 medido sobre el commit de implementación) | Linter/Tipos [OK] | Documentación [OK]
+- **Restricciones / Invariantes Vigentes**:
+  - El `RunContract` sellado no se modifica por debajo: la aprobación humana se comprueba y se registra en Assiah, y el contrato sigue diciendo si hace falta.
+  - `redo()` desciende en el mismo orden que un despacho: `before_commit`, efecto externo, publicación y proyecciones. El efecto externo de un despacho no se guarda: se pasa a `redo()`.
+  - `allowed_tables` se compara literal. Un nombre sin comillas solo se acepta en minúsculas, y un identificador entrecomillado es un token entero que nunca se funde con el nombre que tenga pegado.
+  - Una acción ejecutada consta para siempre en el log idempotente: `compact()` reduce registros, no olvida acciones, y relee el fichero antes de reescribirlo. Un proceso por registro.
+  - Si el paquete exige aprobación humana, `execute_package` solo ejecuta con una `Approval` que nombre el `content_hash` del artefacto. `execute` sigue disponible para acciones sin paquete.
+  - Los comandos del README no dejan ficheros en el repositorio.
+  - `pyproject.toml` declara la licencia como expresión SPDX; el modo `--release` del control construye el paquete y falla ante un aviso de obsolescencia.
+
+---

@@ -25,7 +25,10 @@ SECRETS = re.compile(
     r"|api[_-]?key\s*[:=]\s*['\"][A-Za-z0-9_\-]{16,}['\"]",
     re.IGNORECASE,
 )
-PERSONAL_PATHS = re.compile(r"/home/[a-z][a-z0-9_-]+/|/media/[a-z][a-z0-9_-]+/|[A-Za-z]:\\Users\\[A-Za-z0-9]")
+# Con barra normal o invertida: una ruta de WSL vista desde Windows es \\wsl.localhost\<distro>\home\<usuario>\...
+PERSONAL_PATHS = re.compile(
+    r"[\\/]home[\\/][a-z][a-z0-9_-]+[\\/]|[\\/]media[\\/][a-z][a-z0-9_-]+[\\/]|[A-Za-z]:\\Users\\[A-Za-z0-9]"
+)
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 failures: list[str] = []
 

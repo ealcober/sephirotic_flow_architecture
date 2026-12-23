@@ -1,6 +1,7 @@
 """Tests del plan 03 (docs/plans/03-evolucion-tras-v1.2.0.md), agrupados por punto."""
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -42,6 +43,46 @@ def test_p3_allowed_tables_are_compared_verbatim() -> None:
     assert _sql_errors('SELECT * FROM app."Users"', allowed) == []
     assert _sql_errors("SELECT * FROM users", allowed) == ["STEP[0] FORBIDDEN_SQL_TABLE: 'users'"]
     assert _sql_errors('SELECT * FROM App."Users"', allowed) == _must_be_lowercase("App.Users")
+
+
+# ---------------------------------------------------------------- P11: un identificador entrecomillado pegado a otro nombre
+@pytest.mark.parametrize(
+    "query",
+    [
+        'SELECT * FROM users"_public"',  # PostgreSQL y SQLite: la tabla users con el alias "_public"
+        "SELECT * FROM users`_public`",  # MySQL y SQLite
+        'SELECT * FROM "users"_public',
+        "SELECT * FROM `users`_public",
+        "SELECT * FROM users[_public]",  # SQLite
+        'SELECT * FROM orders, users"_public"',
+        'SELECT * FROM orders o JOIN users"_public" ON 1 = 1',
+    ],
+)
+def test_p11_quoted_identifier_does_not_merge_with_adjacent_name(query: str) -> None:
+    # El motor lee la tabla `users`; `users_public` esta permitida y `users` no.
+    assert _sql_errors(query, frozenset({"users_public", "orders"})) == ["STEP[0] FORBIDDEN_SQL_TABLE: 'users'"]
+
+
+def test_p11_quoted_and_qualified_names_are_still_read_whole() -> None:
+    allowed = frozenset({"users_public", "app.users", "app.Users"})
+    for query in (
+        'SELECT * FROM "users_public"',
+        'SELECT * FROM "app"."users"',
+        'SELECT * FROM "app" . users',
+        'SELECT * FROM app . "Users"',
+        'SELECT * FROM app."users"x',  # app.users con el alias x
+        'SELECT * FROM "users_public";',
+    ):
+        assert _sql_errors(query, allowed) == [], query
+
+
+def test_p11_sqlite_reads_the_forbidden_table_with_these_spellings() -> None:
+    # El vector es real: el motor ejecuta la consulta y devuelve la tabla prohibida.
+    db = sqlite3.connect(":memory:")
+    db.executescript("CREATE TABLE users(pw); INSERT INTO users VALUES ('hunter2'); CREATE TABLE users_public(a);")
+    for query in ('SELECT * FROM users"_public"', 'SELECT * FROM "users"_public', "SELECT * FROM users[_public]"):
+        assert db.execute(query).fetchall() == [("hunter2",)]
+        assert _sql_errors(query, frozenset({"users_public"})) != []
 
 
 # ---------------------------------------------------------------- P8: redo() y el efecto externo
@@ -99,6 +140,7 @@ def test_p8_redo_without_effect_replays_only_engine_hooks() -> None:
     assert engine.redo() is True
     assert hooks == ["before_commit:5", "maljut:5"]
     assert (engine.state, world) == (5, [])  # el efecto del despacho no se guarda: se pasa a redo()
+    assert engine.redo(external_materialize=world.append) is False and world == []  # sin historial, el efecto no corre
 
 
 # ---------------------------------------------------------------- P5: argumentos opcionales en ToolSpec
@@ -168,6 +210,19 @@ def test_p6_log_keeps_working_after_compact(tmp_path: Path) -> None:
     assert len(WriteAheadLogSink(path).recover_records()) == 3  # 1 compactado + PREPARED y COMMITTED de b
 
 
+def test_p6_compact_from_a_stale_instance_keeps_actions_recorded_by_another(tmp_path: Path) -> None:
+    path = tmp_path / "actions.wal"
+    first = IdempotentActionLog(WriteAheadLogSink(path))
+    ran: list[str] = []
+    assert first.execute("a", ran.append) is True
+    # Otra instancia sobre el mismo fichero ejecuta una accion que `first` no tiene en memoria.
+    assert IdempotentActionLog(WriteAheadLogSink(path)).execute("x", ran.append) is True
+    assert first.compact() == 2  # el fichero manda sobre la memoria
+    assert first.state("x") == "committed"
+    reopened = IdempotentActionLog(WriteAheadLogSink(path))
+    assert reopened.execute("x", ran.append) is False and ran == ["a", "x"]
+
+
 # ---------------------------------------------------------------- P7: aprobacion humana en la libreria
 def _package(requires_human_approval: bool, content_hash: str = "h-1") -> ApprovalPackage[object]:
     artifact: ArtifactEnvelope[object] = ArtifactEnvelope("report", 1, "contenido", content_hash)
@@ -234,6 +289,12 @@ def test_p7_aborted_action_forgets_its_approval_and_bad_approval_is_an_integrity
     WriteAheadLogSink(tmp_path / "bad.wal").materialize('{"action": "a", "phase": "PREPARED", "approval": {"approver": "ana"}}')
     with pytest.raises(WalIntegrityError):
         IdempotentActionLog(WriteAheadLogSink(tmp_path / "bad.wal"))
+    # Una aprobacion cuyos campos no son cadenas tampoco es un registro valido.
+    WriteAheadLogSink(tmp_path / "typed.wal").materialize(
+        '{"action": "a", "phase": "PREPARED", "approval": {"approver": 5, "approved_at": 1, "content_hash": 2}}'
+    )
+    with pytest.raises(WalIntegrityError):
+        IdempotentActionLog(WriteAheadLogSink(tmp_path / "typed.wal"))
 
 
 def test_p7_package_without_requirement_runs_without_approval(tmp_path: Path) -> None:

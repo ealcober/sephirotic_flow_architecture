@@ -374,6 +374,8 @@ class IdempotentActionLog:
             entry = json.loads(record)
             action_id, phase = str(entry["action"]), str(entry["phase"])
             approval = Approval(**entry["approval"]) if "approval" in entry else None
+            if approval is not None and not all(isinstance(v, str) for v in dataclasses.astuple(approval)):
+                raise TypeError("los campos de una aprobacion son cadenas")
         except (ValueError, KeyError, TypeError) as exc:
             raise WalIntegrityError(f"Registro de accion invalido: {record!r}.") from exc
         if phase == "PREPARED":
@@ -447,6 +449,12 @@ class IdempotentActionLog:
     def compact(self) -> int:
         """Reescribe el log con un registro por accion que consta. Devuelve cuantas conserva."""
         with self._lock:
+            # El fichero manda sobre la memoria: otra instancia pudo anadir acciones despues de abrir
+            # esta, y compactar desde un estado desfasado las borraria.
+            self._states.clear()
+            self._approvals.clear()
+            for record in self._wal.recover_records():
+                self._apply(record)
             records = [
                 self._encode(action_id, "COMMITTED" if state == "committed" else "PREPARED", self._approvals.get(action_id))
                 for action_id, state in self._states.items()

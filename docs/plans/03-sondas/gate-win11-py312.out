@@ -1,4 +1,5 @@
 nota: en las rutas C:\Users\... el nombre de usuario de Windows se ha sustituido por <user> antes del commit
+nota: en la ruta \\wsl.localhost\...\home\ el nombre de usuario de Linux se ha sustituido por <user> en la revision del plan 03 (P10)
 commit: a8d4da2cc97c5fcfa2c2d5ab26c8f32edd4cdf3b
 platform: nt win32 Windows-11-10.0.26300-SP0
 ===== python --version =====
@@ -27,7 +28,7 @@ All checks passed!
 ===== pytest -v -rs -p no:cacheprovider =====
 ============================= test session starts =============================
 platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\<user>\AppData\Local\Temp\sfa-venv-03-py312\Scripts\python.exe
-rootdir: \\wsl.localhost\Ubuntu-26.04\home\ealcober\code\sephirotic_flow_architecture
+rootdir: \\wsl.localhost\Ubuntu-26.04\home\<user>\code\sephirotic_flow_architecture
 configfile: pyproject.toml
 collecting ... collected 316 items
 
