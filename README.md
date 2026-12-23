@@ -253,7 +253,7 @@ sephirotic_flow_architecture/
 
 ## Executable Examples and Local Verification
 
-The `fcntl` code paths are verified on Linux with Python 3.12 and 3.14. `SubprocessPythonSandbox` requires POSIX and refuses to be built elsewhere. The `msvcrt` branches of the WAL and `ZeroGCBuffer` ship without test coverage; the WAL writes in binary mode and the suite emulates Windows newline translation (`tests/test_audit_2026_11_25.py::test_p05_wal_survives_windows_newline_translation`).
+The `fcntl` code paths are verified on Linux with Python 3.12 and 3.14. `SubprocessPythonSandbox` requires POSIX and refuses to be built elsewhere. The WAL and `ZeroGCBuffer` are verified on Linux and on Windows 11; the WAL writes in binary mode and the suite emulates Windows newline translation (`tests/test_audit_2026_11_25.py::test_p05_wal_survives_windows_newline_translation`).
 
 ```bash
 python3 -m venv .venv

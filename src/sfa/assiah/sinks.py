@@ -13,7 +13,7 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Callable, Generic, Literal, Protocol, TypeVar
 
-if sys.platform == "win32":  # pragma: no cover
+if sys.platform == "win32":
     import msvcrt
 else:
     import fcntl
@@ -96,7 +96,7 @@ class WriteAheadLogSink:
     def _exclusive_file_lock(self) -> Iterator[None]:
         with self._thread_lock:
             with self._lock_path.open("a+b") as lock_fh:
-                if sys.platform == "win32":  # pragma: no cover
+                if sys.platform == "win32":
                     lock_fh.seek(0)
                     msvcrt.locking(lock_fh.fileno(), msvcrt.LK_LOCK, 1)
                 else:
@@ -104,7 +104,7 @@ class WriteAheadLogSink:
                 try:
                     yield
                 finally:
-                    if sys.platform == "win32":  # pragma: no cover
+                    if sys.platform == "win32":
                         lock_fh.seek(0)
                         msvcrt.locking(lock_fh.fileno(), msvcrt.LK_UNLCK, 1)
                     else:

@@ -147,6 +147,6 @@ La línea base antes de la integración era de 128 tests; la integración añade
 
 ## 7. Abierto
 
-- **Windows (P27).** Dos corridas en `docs/plans/01-sondas/gate-win11.out` (Windows 11, Python 3.13.14), las dos con mypy y ruff limpios, 220 passed, 16 skipped, 1 failed y 7 ejemplos con `exit=0`. El fallo, `test_p14_ipc_consumer_process_does_not_unlink_segment`, destapó el P34: la ruta del cerrojo de `ZeroGCBuffer` depende del directorio temporal de cada proceso. Está remediado (el consumidor falla en cerrado diciendo la causa, y la restricción está documentada); falta una tercera corrida para confirmar el gate en verde.
+- **Windows (P27).** Gate en verde en Windows 11 (10.0.26300, Python 3.13.14), tercera corrida de `docs/plans/01-sondas/gate-win11.out`: mypy y ruff limpios, 222 passed, 16 skipped (los que dependen de POSIX), 0 failed y 7 ejemplos con `exit=0`. Las dos primeras corridas destaparon el P34: la ruta del cerrojo de `ZeroGCBuffer` depende del directorio temporal de cada proceso; el consumidor falla en cerrado diciendo la causa y la restricción está documentada.
 - **Punto nuevo anotado en el plan, sin implementar:** P33 (el *harness* de `sfa_ai` no tiene ningún ejemplo ejecutable). El P32 (la medición de heap de `ex03`) está resuelto: `measure_hot_loop` agrupa por línea y `test_zero_gc_measurement_detects_a_step_that_retains_memory` fija que sabe fallar.
-- **Sello.** La revisión audita 31 puntos (P1 a P26, P28 a P32). El sello espera a la salida de Windows 11 del P27 y a que el P33 se implemente o pase a otro plan.
+- **Sello.** La revisión audita 31 puntos (P1 a P26, P28 a P32) y el P27 se cierra con el gate de Windows 11. El sello espera a la auditoría del P34 y a que el P33 se implemente o pase a otro plan.

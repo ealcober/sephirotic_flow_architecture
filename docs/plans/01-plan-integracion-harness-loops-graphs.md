@@ -769,7 +769,7 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
 ### 7.1 Pendientes resueltos con decisiones del titular
 
 #### P27. Las ramas de Windows no se han ejecutado nunca
-- **Evidencia:** las ramas `msvcrt` de [engine.py:136](../../src/sfa/yetzirah/engine.py#L136) y de [sinks.py:101](../../src/sfa/assiah/sinks.py#L101) llevan `pragma: no cover`. El registro de la auditoría 01 lo mantiene sin verificar.
+- **Evidencia:** las ramas `msvcrt` de [engine.py:141](../../src/sfa/yetzirah/engine.py#L141) y de [sinks.py:101](../../src/sfa/assiah/sinks.py#L101) llevan `pragma: no cover`. El registro de la auditoría 01 lo mantiene sin verificar.
 - **Daño:** camino abierto en Windows.
 - **Sesgo:** optimista.
 - **Falsación:** que el gate completo pase en Windows.
@@ -806,8 +806,8 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
      - **Aceptación:** en Linux, `pytest tests/test_plan_01.py -k p27` pasa y `pytest` completo pasa con 0 tests saltados. En Windows 11, `gate-win11.out` muestra mypy sin errores, ruff limpio, `pytest` con 0 fallos y saltados solo los tests que dependen de POSIX, y los 7 ejemplos con `exit=0`.
   5. **Documentación.** README (plataformas) y `claude.md` §3.5. Hasta que exista `gate-win11.out` en verde: «`SubprocessPythonSandbox` requires POSIX and refuses to be built elsewhere. The `msvcrt` branches of the WAL and `ZeroGCBuffer` ship without test coverage.» Con el gate en verde, la segunda frase pasa a: «The WAL and `ZeroGCBuffer` are verified on Linux and on Windows 11.»
   - **Cierre.** Verificado por lectura de `sandbox.py:44` y con la sonda S15. Se cayó que el pendiente de Windows fueran solo las ramas `msvcrt`: el sandbox no puede funcionar allí. Queda abierto el paso del titular: ejecutar el protocolo tras la implementación.
-- **BLOQUEO:** el gate de Windows 11 todavía no está en verde. Dos corridas de [`gate-win11.out`](01-sondas/gate-win11.out) (Windows 11 10.0.26300, Python 3.13.14), las dos con mypy y ruff limpios, 220 passed, 16 skipped, **1 failed** y 7 ejemplos con `exit=0`. El fallo es en las dos `test_p14_ipc_consumer_process_does_not_unlink_segment`, por dos causas sucesivas de su subproceso con entorno mínimo: sin `SYSTEMROOT`, `asyncio` no carga Winsock (ronda 1); sin `TEMP`, el hijo resuelve otro directorio temporal y no encuentra el cerrojo del creador (ronda 2, P34). Remediación de la ronda 2: el hijo hereda el entorno, que es la configuración que ya pasa en Windows en `test_ex03_shares_buffer_across_processes`. Queda **una ronda** de las tres que admite un hallazgo: lo resuelve el titular repitiendo el protocolo en Windows 11 sobre el último commit de `main`; con 0 fallos, el punto pasa a `AUDITADO`, se retiran los seis `pragma: no cover` y la frase de plataformas pasa a su segunda forma.
-- **Estado:** BLOQUEO
+- **Medición en Windows 11:** gate en verde. Tercera corrida de [`gate-win11.out`](01-sondas/gate-win11.out), sobre `bf419d7` (Windows 11 10.0.26300, Python 3.13.14): mypy sin errores en 47 ficheros, ruff limpio, 222 passed, 16 skipped, 0 failed y 7 ejemplos con `exit=0`. Los 16 saltados son los que dependen de POSIX. Las dos corridas anteriores dieron 1 fallo cada una, por dos causas sucesivas del mismo test (§15); la segunda destapó el P34. Con el gate en verde, las ramas `win32` ya no llevan `pragma: no cover` y la frase de plataformas de README y `claude.md` está en su segunda forma.
+- **Estado:** AUDITADO
 
 #### P28. Los vectores SQL de PostgreSQL y MySQL solo están razonados, no ejecutados
 - **Evidencia:** registro de la auditoría 01: se ejecutaron en SQLite; los de `TABLE`, `STRAIGHT_JOIN`, `#` y `--1` se basan en la gramática documentada de cada motor.
@@ -950,7 +950,7 @@ Cada test nuevo se verifica por reversión real antes de dar su punto por cerrad
 
 - Que `os.unshare(CLONE_NEWUSER | CLONE_NEWNET)` esté disponible fuera de este host. Solo se midió aquí (Linux 7.3, Python 3.14); en contenedores o kernels con los espacios de nombres de usuario deshabilitados falla, y por eso el P9 nace desactivado.
 - La rama de fallo en cerrado del P9 (código 125) no tiene test: no hay forma portable de hacer fallar `os.unshare` sin privilegios.
-- De Windows (P27), tras las dos mediciones de [`gate-win11.out`](01-sondas/gate-win11.out): que con el entorno heredado `test_p14_ipc_consumer_process_does_not_unlink_segment` quede en verde y que `test_p34_consumer_resolving_another_temp_dir_fails_closed` pase allí (los dos se escribieron y probaron en Linux), y el comportamiento de `msvcrt.locking` con `LK_LOCK` bajo una contención de más de 10 segundos, que ningún test provoca. El resto de las predicciones está contrastado en el §15.
+- De Windows (P27): el gate está medido en una sola máquina (Windows 11 10.0.26300, Python 3.13.14); otras versiones de Windows y Python 3.12 o 3.14 en Windows quedan sin medir. Tampoco está medido `msvcrt.locking` con `LK_LOCK` bajo una contención de más de 10 segundos, que ningún test provoca. Las predicciones están contrastadas en el §15.
 - El comportamiento de los vectores SQL en versiones de PostgreSQL y MySQL distintas de las medidas (16.16 y 8.0.46), y en otros motores (MariaDB, SQL Server, Oracle). La revisión repitió la sonda en esas dos versiones con el mismo resultado: 0 vectores aceptados por el guard.
 - Que los valores `xhigh` y `max` de `reasoning.effort` existan en la API. El nombre del modelo, `gpt-6.1-sol`, lo confirma el titular (P29); el agente no lo ha medido.
 - Que un Guevurá no determinista no exista entre los usuarios del motor: el corte por estancamiento del P3 usa la huella de defectos y da por hecho que el mismo candidato produce el mismo veredicto.
@@ -1021,11 +1021,11 @@ Caídas durante la medición en Windows 11 (2026-12-23):
 
 ## 12. Bloqueos abiertos
 
-Uno, abierto por la revisión: **P27**, a la espera de un gate de Windows 11 en verde: la primera medición dio 1 fallo de 237, ya remediado y pendiente de repetir (§15). Los cuatro que había antes se resolvieron con decisiones del titular el 2026-12-23:
+Ninguno. El del P27, que abrió la revisión, se cerró con la tercera corrida del gate en Windows 11 (§15). Los cuatro que había antes se resolvieron con decisiones del titular el 2026-12-23:
 
 | Punto | Decisión | Cómo queda |
 | :-- | :-- | :-- |
-| P27 | Ejecuta el gate en su Windows 11 | `BLOQUEO`. El sandbox declara que requiere POSIX y la mitad de Linux está auditada; falta la salida del protocolo en Windows 11 |
+| P27 | Ejecuta el gate en su Windows 11 | `AUDITADO`. El sandbox declara que requiere POSIX; gate en verde en Linux y en Windows 11 |
 | P28 | Levantar los motores aquí y tirarlos | `AUDITADO`. Medido en PostgreSQL 16.16 y MySQL 8.0.46: 0 vectores aceptados por el guard |
 | P29 | Confirma `gpt-6.1-sol` | `AUDITADO`. Sin cambios de código |
 | P30 | Se aumenta la versión | `AUDITADO`. Sube a 1.2.0 |
@@ -1131,6 +1131,8 @@ La reversión se hace con [`reversiones.py`](01-sondas/reversiones.py) sobre una
 
 Con el P27 en `AUDITADO` y el P33 resuelto, una nueva pasada de `/challenge-revision` emite el sello.
 
+**Estado posterior:** el P27 se cerró con la tercera corrida de Windows 11 (§15.4). Para el sello quedan el P33, `PENDIENTE`, y el P34, `IMPLEMENTADO` y a la espera de su auditoría.
+
 ### 14.4 Restricciones vigentes que la revisión deja escritas
 
 - `IdempotentActionLog`: un proceso por registro; dentro del proceso, las llamadas desde varios hilos se serializan.
@@ -1142,7 +1144,7 @@ Con el P27 en `AUDITADO` y el P33 resuelto, una nueva pasada de `/challenge-revi
 
 ## 15. Medición en Windows 11 (P27, 2026-12-23)
 
-Protocolo del P27 ejecutado por el titular en Windows 11 nativo, dos veces: sobre `511bf21` (salida en el commit `dd9e8a3`) y sobre `c9710c3` (salida en el commit `c7a556d`, que es la que contiene hoy [`gate-win11.out`](01-sondas/gate-win11.out)). Entorno: Windows 11 10.0.26300, Python 3.13.14. Los recuentos de esta tabla son los mismos en las dos corridas.
+Protocolo del P27 ejecutado por el titular en Windows 11 nativo, tres veces: sobre `511bf21` (salida en el commit `dd9e8a3`), sobre `c9710c3` (commit `c7a556d`) y sobre `bf419d7` (commit `ea5450c`, que es la que contiene hoy [`gate-win11.out`](01-sondas/gate-win11.out)). Entorno: Windows 11 10.0.26300, Python 3.13.14. Esta tabla recoge las dos primeras corridas, con los mismos recuentos; la tercera, en verde, está en el §15.4.
 
 | Paso | Resultado |
 | :-- | :-- |
@@ -1183,6 +1185,18 @@ Segunda ejecución del protocolo, sobre `c9710c3` (salida en el commit `c7a556d`
 - **Parche:** el error del consumidor nombra la ruta y la causa; el test de la auditoría 01 hereda el entorno; `test_p34_consumer_resolving_another_temp_dir_fails_closed` fija la restricción; README y `claude.md` la documentan.
 - **Lección:** la ronda 1 arregló el síntoma que mostraba el traceback y dio por hecho que no había más. Un subproceso con entorno mínimo puede fallar por cada variable que falta, una detrás de otra; heredar el entorno es la configuración medida, no una conjetura.
 
-### 15.4 Lo que falta para cerrar el P27
+### 15.4 Tercera corrida: gate en verde
 
-Una corrida del protocolo en Windows 11 sobre el último commit de `main` con 0 fallos. Con ella: el P27 pasa a `AUDITADO`, se retiran los seis `pragma: no cover` de las ramas `win32` y la frase de plataformas de README y `claude.md` pasa a «The WAL and `ZeroGCBuffer` are verified on Linux and on Windows 11.»
+Tercera ejecución del protocolo, sobre `bf419d7` (salida en el commit `ea5450c`):
+
+| Paso | Resultado |
+| :-- | :-- |
+| `mypy src tests examples benchmarks` | Sin errores en 47 ficheros |
+| `ruff check .` | `All checks passed!` |
+| `pytest -v -rs -p no:cacheprovider` | 222 passed, 16 skipped, 0 failed |
+| 7 ejemplos | `exit=0` en los 7 |
+
+- `test_p14_ipc_consumer_process_does_not_unlink_segment` pasa con el entorno heredado, y `test_p34_consumer_resolving_another_temp_dir_fails_closed` pasa también en Windows.
+- Los 16 saltados son los mismos de las dos corridas anteriores: 15 por el sandbox y 1 por borrar un fichero abierto.
+- Cierre del P27: estado `AUDITADO`; retirados los seis `pragma: no cover` de las ramas `win32` de `engine.py` y `sinks.py` (cambio de comentarios, posterior a la medición y sin efecto en el comportamiento); README y `claude.md` dicen «The WAL and `ZeroGCBuffer` are verified on Linux and on Windows 11.»
+- El hallazgo se cerró en la tercera de las tres rondas que admite.

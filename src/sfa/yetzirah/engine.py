@@ -27,7 +27,7 @@ from sfa.briah.contracts import (
     ValidationResult,
 )
 
-if sys.platform == "win32":  # pragma: no cover
+if sys.platform == "win32":
     import msvcrt
 else:
     import fcntl
@@ -136,7 +136,7 @@ class ZeroGCBuffer:
     def ipc_lock(self) -> Iterator[None]:
         with self._ipc_thread_lock:
             fh = self._ipc_lock_fh
-            if sys.platform == "win32":  # pragma: no cover
+            if sys.platform == "win32":
                 fh.seek(0)
                 msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
             else:
@@ -144,7 +144,7 @@ class ZeroGCBuffer:
             try:
                 yield
             finally:
-                if sys.platform == "win32":  # pragma: no cover
+                if sys.platform == "win32":
                     fh.seek(0)
                     msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
                 else:
