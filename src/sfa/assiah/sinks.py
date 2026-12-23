@@ -338,6 +338,7 @@ class IdempotentActionLog:
     # procesos sobre el mismo log exigirian releer el WAL antes de cada execute().
     def __init__(self, wal: WriteAheadLogSink) -> None:
         self._wal = wal
+        self._lock = threading.Lock()
         self._states: dict[str, ActionState] = {}
         for record in wal.recover_records():
             self._apply(record)
@@ -364,15 +365,20 @@ class IdempotentActionLog:
 
     def execute(self, action_id: str, effect: Callable[[str], None]) -> bool:
         """Ejecuta `effect(action_id)` si la accion no consta. Devuelve True solo si lo ejecuto ahora."""
-        if self.state(action_id) != "absent":
-            return False
-        self._record(action_id, "PREPARED")
+        # Comprobar y registrar PREPARED es atomico entre hilos: dos llamadas con el mismo id no
+        # pueden ver las dos `absent`. El efecto corre fuera del cerrojo.
+        with self._lock:
+            if self.state(action_id) != "absent":
+                return False
+            self._record(action_id, "PREPARED")
         effect(action_id)
-        self._record(action_id, "COMMITTED")
+        with self._lock:
+            self._record(action_id, "COMMITTED")
         return True
 
     def resolve(self, action_id: str, committed: bool) -> None:
         """Cierra una accion en duda: la da por hecha, o la devuelve a `absent` para reintentarla."""
-        if self.state(action_id) != "prepared":
-            raise ValueError(f"La accion {action_id} no esta en duda: {self.state(action_id)}.")
-        self._record(action_id, "COMMITTED" if committed else "ABORTED")
+        with self._lock:
+            if self.state(action_id) != "prepared":
+                raise ValueError(f"La accion {action_id} no esta en duda: {self.state(action_id)}.")
+            self._record(action_id, "COMMITTED" if committed else "ABORTED")

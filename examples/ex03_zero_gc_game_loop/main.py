@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 import tracemalloc
+from collections.abc import Callable
 from time import perf_counter, sleep
 from sfa.atziluth.axioms import SephirotNode
 from sfa.yetzirah.engine import ZeroGCBuffer
@@ -31,8 +35,9 @@ class FractalGameLoop:
         self.buffer.close()
 
 
-def measure_hot_loop(frames: int = 600) -> int:
-    loop = FractalGameLoop()
+def measure_hot_loop(frames: int = 600, loop_factory: Callable[[], FractalGameLoop] = FractalGameLoop) -> int:
+    """Bytes que siguen vivos tras `frames` pasos y que se asignaron dentro de `step()`."""
+    loop = loop_factory()
     try:
         for _ in range(10):
             loop.step(1.0 / 60.0)
@@ -41,11 +46,15 @@ def measure_hot_loop(frames: int = 600) -> int:
             loop.step(1.0 / 60.0)
         snapshot = tracemalloc.take_snapshot()
         tracemalloc.stop()
+        # Las lineas de step() salen de su codigo y la estadistica se agrupa por linea:
+        # agrupada por fichero, tracemalloc deja lineno a 0 y ningun filtro por linea coincide.
+        code = type(loop).step.__code__
+        step_lines = {line for _, _, line in code.co_lines() if line is not None}
         step_bytes = sum(
             stat.size
-            for stat in snapshot.statistics("filename")
-            if stat.traceback[0].filename == __file__
-            and stat.traceback[0].lineno in (26, 27, 28)
+            for stat in snapshot.statistics("lineno")
+            if stat.traceback[0].filename == code.co_filename
+            and stat.traceback[0].lineno in step_lines
         )
         return step_bytes
     finally:
@@ -93,11 +102,6 @@ def run_shared_reader(readers: int = 2, increments: int = 20_000) -> float:
     Devuelve el valor final de la celda: con el cerrojo, exactamente readers * increments.
     Los lectores esperan una senal de salida comun, asi que sus incrementos se solapan siempre.
     """
-    # Imports locales: measure_hot_loop identifica step() por sus numeros de linea.
-    import os
-    import subprocess
-    import sys
-
     loop = FractalGameLoop(levels=1)
     try:
         cell = loop.buffer.slice_typed(level=0, node=SephirotNode.MALJUT, format_char="d")

@@ -61,7 +61,6 @@ class NodeStatus(StrEnum):
 class ControllerDecision(StrEnum):
     """Decision del controlador tras un resultado: lo que la traza registra."""
 
-    CONTINUE_REPAIR = "continue_repair"
     ACCEPT = "accept"
     BLOCK = "block"
     STALL_ABORT = "stall_abort"

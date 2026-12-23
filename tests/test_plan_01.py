@@ -1114,3 +1114,194 @@ def test_p27_needs_posix_detects_sandbox_and_resource_tests(request: pytest.Fixt
     assert plugin.function_needs_posix(test_p08_sandbox_small_output_is_unchanged) is True
     assert plugin.function_needs_posix(test_p10_action_runs_once_across_restarts) is False
     assert plugin.function_needs_posix(test_p27_sandbox_requires_posix) is False
+
+
+# ---------------------------------------------------------------- casos limite fijados en la revision
+def test_p03_shin_defects_do_not_stay_in_the_caller_context() -> None:
+    shin = _Shin(fix=True)
+    context: dict[str, object] = {"tenant": "a"}
+    outcome = _engine(shin=shin).dispatch_outcome(1, daat_context=context)
+    assert outcome.accepted and isinstance(shin.seen, tuple)  # Shin las vio mientras trabajaba
+    assert context == {"tenant": "a"}  # y el diccionario del llamante queda como entro
+
+
+def test_p06_duplicate_tool_spec_is_rejected() -> None:
+    def handler(args: Mapping[str, object]) -> str:
+        return "ok"
+
+    with pytest.raises(ValueError, match="duplicado"):
+        HarnessPolicyGate(_contract(), [ToolSpec("search", handler), ToolSpec("search", handler)])
+
+
+def test_p08_parent_exception_leaves_no_child_running() -> None:
+    # En un interprete propio, donde el unico proceso hijo es el del sandbox: una excepcion en el
+    # padre a mitad de lectura (aqui, una senal) no deja al hijo vivo.
+    script = (
+        "import os, signal\n"
+        "from sfa_ai import AstCodeSafetyGuard, SubprocessPythonSandbox\n"
+        "guard = AstCodeSafetyGuard(allowed_module_attrs={'time': frozenset({'sleep'})})\n"
+        "sandbox = SubprocessPythonSandbox(guard=guard, timeout_seconds=300.0)\n"
+        "def interrupt(*_):\n"
+        "    raise RuntimeError('interrumpido')\n"
+        "signal.signal(signal.SIGALRM, interrupt)\n"
+        "signal.setitimer(signal.ITIMER_REAL, 0.4)\n"
+        "try:\n"
+        "    sandbox.execute_code('import time\\ntime.sleep(120)')\n"
+        "    print('sin interrupcion')\n"
+        "except RuntimeError:\n"
+        "    try:\n"
+        "        os.waitpid(-1, os.WNOHANG)\n"
+        "        print('hijo vivo')\n"
+        "    except ChildProcessError:\n"
+        "        print('hijo recogido')\n"
+    )
+    src_dir = str(Path(__file__).resolve().parents[1] / "src")
+    proc = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, env={"PYTHONPATH": src_dir}, timeout=20
+    )
+    assert proc.stdout.strip() == "hijo recogido", proc.stderr
+
+
+def test_p10_concurrent_calls_with_one_action_id_run_the_effect_once(tmp_path: Path) -> None:
+    log = IdempotentActionLog(WriteAheadLogSink(tmp_path / "threads.wal"))
+    action = derive_action_id("run", "publish", 1, 0)
+    effects: list[str] = []
+    ran: list[bool] = []
+    barrier = threading.Barrier(8, timeout=10)
+
+    def worker() -> None:
+        barrier.wait()
+        ran.append(log.execute(action, effects.append))
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    assert effects == [action]
+    assert sorted(ran) == [False] * 7 + [True]
+
+
+def test_p14_node_returning_another_type_becomes_defect() -> None:
+    result = SephiroticGraphRuntime(
+        _contract(), [GraphNode("a", lambda c, i, f: "no es un NodeResult")]  # type: ignore[arg-type, return-value]
+    ).run()
+    assert result.status is LoopStatus.REJECTED
+    assert [(d.code, d.locator) for d in result.defects] == [("NODE_ERROR", "a")]
+
+
+def test_p14_executions_count_every_run_of_a_wave() -> None:
+    blocked = StructuredDefect("NO_EVIDENCE", "a", "falta corpus", True)
+    result = SephiroticGraphRuntime(
+        _contract(), [GraphNode("a", lambda c, i, f: NodeResult(defects=(blocked,))), GraphNode("b", _leaf("B"))]
+    ).run()
+    # `b` corrio en la misma oleada que el bloqueo: cuenta como ejecucion aunque su resultado no se aplique.
+    assert result.status is LoopStatus.BLOCKED
+    assert result.executions == (("a", 1), ("b", 1))
+    assert result.artifacts == ()
+
+
+def test_p15_stale_sibling_result_is_discarded_and_rerun() -> None:
+    trace: list[DecisionTraceRecord] = []
+
+    def source(contract: RunContract, inputs: _Inputs, feedback: _Feedback) -> NodeResult:
+        return NodeResult(payload="s2" if feedback else "s1")
+
+    def verifier(contract: RunContract, inputs: _Inputs, feedback: _Feedback) -> NodeResult:
+        if inputs["source"].payload == "s1":
+            stale = StructuredDefect("STALE_SOURCE", "source", "regenerar")
+            return NodeResult(defects=(stale,), invalidate=("source",))
+        return NodeResult(payload="ok")
+
+    def reader(contract: RunContract, inputs: _Inputs, feedback: _Feedback) -> NodeResult:
+        return NodeResult(payload=f"lee {inputs['source'].payload}")
+
+    # `verifier` y `reader` corren en la misma oleada y `verifier` se aplica antes: cuando llega
+    # el resultado de `reader`, la version de `source` que leyo ya esta invalidada.
+    result = SephiroticGraphRuntime(
+        _contract(),
+        [
+            GraphNode("source", source),
+            GraphNode("verifier", verifier, depends_on=("source",), may_invalidate=("source",)),
+            GraphNode("reader", reader, depends_on=("source",)),
+            GraphNode("final", _leaf("fin"), depends_on=("verifier", "reader")),
+        ],
+        trace_sink=trace.append,
+    ).run()
+    assert result.status is LoopStatus.ACCEPTED
+    by_id = {a.artifact_id: a for a in result.artifacts}
+    assert (by_id["reader"].payload, by_id["reader"].depends_on) == ("lee s2", (("source", 2),))
+    assert by_id["reader"].version == 1  # el resultado obsoleto nunca llego a ser un artefacto
+    assert dict(result.executions)["reader"] == 2
+    discarded = [t for t in trace if t.node_id == "reader" and not t.verdict]
+    assert [(t.decision, t.failure_layer, t.input_artifacts) for t in discarded] == [
+        (ControllerDecision.REJECT, FailureLayer.GRAPH_STALE_VERSION, (("source", 1),))
+    ]
+    assert len(trace) == sum(runs for _, runs in result.executions)
+
+
+def test_p18_stalled_node_loop_is_traced_as_loop_stall() -> None:
+    trace: list[DecisionTraceRecord] = []
+
+    def repair(contract: RunContract, inputs: _Inputs, feedback: _Feedback) -> NodeResult:
+        outcome = _engine(shin=_Shin(), stall_patience=1).dispatch_outcome(1)
+        return NodeResult(defects=outcome.defects, loop_status=outcome.loop_status)
+
+    result = SephiroticGraphRuntime(_contract(), [GraphNode("repair", repair)], trace_sink=trace.append).run()
+    assert result.status is LoopStatus.REJECTED
+    assert [(t.decision, t.failure_layer) for t in trace] == [
+        (ControllerDecision.STALL_ABORT, FailureLayer.LOOP_STALL)
+    ]
+
+
+def test_p18_every_controller_decision_is_emitted_by_the_runtime() -> None:
+    trace: list[DecisionTraceRecord] = []
+
+    def stalled(contract: RunContract, inputs: _Inputs, feedback: _Feedback) -> NodeResult:
+        outcome = _engine(shin=_Shin(), stall_patience=1).dispatch_outcome(1)
+        return NodeResult(defects=outcome.defects, loop_status=outcome.loop_status)
+
+    def denied(contract: RunContract, inputs: _Inputs, feedback: _Feedback) -> NodeResult:
+        gate, _ = _gate()
+        failure = gate.invoke(ToolCall("delete_everything", {}))
+        assert isinstance(failure, ToolFailure)
+        return NodeResult(defects=(failure.to_defect("denied"),))
+
+    _research_graph(trace=trace).run()  # accept e invalidate_upstream
+    _research_graph(verify=_always_stale, trace=trace).run()  # exhaust
+    for run in (stalled, denied, _leaf(None)):  # stall_abort, block y reject
+        SephiroticGraphRuntime(_contract(), [GraphNode("n", run)], trace_sink=trace.append).run()
+    assert {t.decision for t in trace} == set(ControllerDecision)
+    # Un fallo de la puerta de herramientas llega a la traza con su capa.
+    assert [t.failure_layer for t in trace if t.decision is ControllerDecision.BLOCK] == [
+        FailureLayer.HARNESS_PERMISSION
+    ]
+
+
+def test_p01_contract_swarm_stops_when_the_planner_repeats_itself() -> None:
+    class StuckPlanner:
+        """Propone siempre la misma herramienta prohibida: la huella de defectos no cambia."""
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def propose(self, goal: str, state: AgentState, feedback: tuple[str, ...] = ()) -> AgentPlan:
+            self.calls += 1
+            return AgentPlan(goal, (ToolCall("forbidden", {}),))
+
+    planner = StuckPlanner()
+    swarm = SwarmOrchestrator.from_contract(_contract(max_attempts=5), planner)
+    assert swarm.execute_goal("g") is False
+    assert planner.calls == 2  # corta al repetirse el defecto, sin gastar los 5 intentos
+
+
+def test_p10_unknown_phase_in_the_log_is_an_integrity_error(tmp_path: Path) -> None:
+    wal = WriteAheadLogSink(tmp_path / "foreign.wal")
+    wal.materialize(json.dumps({"action": "a", "phase": "HALF_DONE"}))
+    with pytest.raises(WalIntegrityError, match="HALF_DONE"):
+        IdempotentActionLog(WriteAheadLogSink(tmp_path / "foreign.wal"))
+
+
+def test_p14_duplicate_node_id_is_rejected() -> None:
+    with pytest.raises(ValueError, match="duplicado"):
+        SephiroticGraphRuntime(_contract(), [GraphNode("a", _leaf("A")), GraphNode("a", _leaf("B"))])

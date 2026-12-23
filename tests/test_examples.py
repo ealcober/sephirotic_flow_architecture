@@ -49,6 +49,16 @@ def test_zero_gc_hot_loop_has_zero_traced_heap() -> None:
     assert game_loop.measure_hot_loop(frames=60) == 0
 
 
+def test_zero_gc_measurement_detects_a_step_that_retains_memory() -> None:
+    class LeakyLoop(game_loop.FractalGameLoop):
+        def step(self, delta: float) -> None:
+            super().step(delta)
+            self.retained = bytearray(4096)
+
+    # La medicion sabe fallar: un step() que retiene memoria no da 0.
+    assert game_loop.measure_hot_loop(frames=60, loop_factory=LeakyLoop) >= 4096
+
+
 def test_ex03_shares_buffer_across_processes() -> None:
     # Los lectores arrancan a la vez con una senal comun: sin ipc_lock() se pierden actualizaciones.
     assert game_loop.run_shared_reader(readers=2, increments=100_000) == 200_000.0

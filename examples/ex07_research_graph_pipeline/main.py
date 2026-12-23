@@ -121,7 +121,7 @@ def build_pipeline(
         )
         outcome = engine.dispatch_outcome(draft)
         if not outcome.accepted:
-            return NodeResult(defects=outcome.defects)
+            return NodeResult(defects=outcome.defects, loop_status=outcome.loop_status)
         declared = (
             (StructuredDefect("CONTRADICTORY_SOURCES", "brief", f"fuentes en contra: {', '.join(against)}"),)
             if against

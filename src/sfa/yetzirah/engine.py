@@ -430,8 +430,13 @@ class SephiroticEngine(Generic[S, I]):
                         break
                     # Las ordenes de trabajo estructuradas viajan por el bus Daat; la firma de
                     # Shin no cambia.
-                    get_daat_context()["shin_defects"] = defects
-                    candidate = self._shin.assimilate_entropy(candidate, verdict.messages(), attempt)
+                    daat = get_daat_context()
+                    daat["shin_defects"] = defects
+                    try:
+                        candidate = self._shin.assimilate_entropy(candidate, verdict.messages(), attempt)
+                    finally:
+                        # Solo existen mientras Shin trabaja: el diccionario del llamante no las conserva.
+                        daat.pop("shin_defects", None)
 
                 if not accepted:
                     with self._lock:

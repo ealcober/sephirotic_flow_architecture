@@ -9,6 +9,7 @@ tests de ese punto deben FALLAR con ella puesta. Un 'NO DETECTADA' es un test qu
 punto. El arbol de trabajo del repositorio no se toca: todo ocurre en la copia.
 
 El P28 no lleva mutacion: sus tests ejercitan un guard que este plan no modifica.
+La segunda tanda cubre ramas secundarias y casos limite de cada punto.
 """
 import subprocess
 import sys
@@ -30,7 +31,7 @@ M: list[tuple[str, str, str, str, list[str]]] = [
     ("P7", "src/sfa_ai/reconciler.py", 'else f"{goal}\\n{render_untrusted_observations(observations)}"', 'else f"{goal}\\nOBSERVACIONES_PREVIAS:\\n" + "\\n".join(observations)', ["tests/test_plan_01.py", "-k", "p07"]),
     ("P8", "src/sfa_ai/sandbox.py", "                    if len(out[key.fd]) > self._max_output_bytes:\n", "                    if False:\n", ["tests/test_plan_01.py", "-k", "p08"]),
     ("P9", "src/sfa_ai/sandbox.py", '        ) if self._isolate_network else ""\n', '        ) if False else ""\n', ["tests/test_plan_01.py", "-k", "p09"]),
-    ("P10", "src/sfa/assiah/sinks.py", '        if self.state(action_id) != "absent":\n            return False\n', "", ["tests/test_plan_01.py", "-k", "p10"]),
+    ("P10", "src/sfa/assiah/sinks.py", '            if self.state(action_id) != "absent":\n                return False\n', "", ["tests/test_plan_01.py", "-k", "p10"]),
     ("P11", "src/sfa/assiah/sinks.py", 'parsed = self._parse_frame(lines[-1] + b"\\n", expected_prev_hash=prev_hash)', 'parsed = self._parse_frame(lines[-1] + b"\\n")', ["tests/test_plan_01.py", "-k", "p11"]),
     ("P12", "src/sfa/assiah/sinks.py", "                if parsed is None or parsed[0] != count + 1:\n", "                if parsed is None:\n", ["tests/test_plan_01.py", "-k", "p12"]),
     ("P13", "src/sfa/atziluth/axioms.py", "            if src not in forward or dst not in flow_ancestors(forward, src):\n", "            if src not in forward:\n", ["tests/test_plan_01.py", "-k", "p13"]),
@@ -50,6 +51,56 @@ M: list[tuple[str, str, str, str, list[str]]] = [
     ("P25", "examples/ex03_zero_gc_game_loop/main.py", '    "        with buf.ipc_lock():\\n"\n    "            cell[0] += 1.0\\n"\n', '    "        cell[0] += 1.0\\n"\n', ["tests/test_examples.py", "-k", "ex03"]),
     ("P27", "src/sfa_ai/sandbox.py", "        if not _POSIX:\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p27_sandbox"]),
     ("P27-conftest", "tests/conftest.py", '    return needs_posix(source + "".join(inspect.getsource(helper) for helper in helpers))\n', "    return needs_posix(source)\n", ["tests/test_plan_01.py", "-k", "p27_needs"]),
+    # --- segunda tanda (revision): ramas secundarias y casos limite
+    ("P1-hash", "src/sfa/briah/contracts.py", '            "goal": self.goal,\n', "", ["tests/test_plan_01.py", "-k", "p01"]),
+    ("P1-task", "src/sfa/briah/contracts.py", "        if not self.task_id:\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p01"]),
+    ("P1-calls", "src/sfa/briah/contracts.py", "        if self.max_tool_calls < 0:\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p01"]),
+    ("P1-guard", "src/sfa_ai/guardrails.py", "rules=(ToolAllowlistGuard(contract.allowed_tools), *extra_rules)", "rules=tuple(extra_rules)", ["tests/test_plan_01.py", "-k", "p01"]),
+    ("P1-stall", "src/sfa_ai/reconciler.py", "            max_reflection_steps=contract.max_attempts,\n            stall_patience=1,\n", "            max_reflection_steps=contract.max_attempts,\n            stall_patience=None,\n", ["tests/test_plan_01.py", "-k", "p01"]),
+    ("P2-messages", "src/sfa/briah/contracts.py", '        return [f"{d.code}@{d.locator}: {d.remediation}" for d in self.defects]\n', "        return []\n", ["tests/test_plan_01.py", "-k", "p02"]),
+    ("P2-status", "src/sfa/briah/contracts.py", '            object.__setattr__(self, "loop_status", LoopStatus.ACCEPTED)\n', "            pass\n", ["tests/test_plan_01.py", "-k", "p02 or p03"]),
+    ("P3-exhausted", "src/sfa/yetzirah/engine.py", "                        loop_status = LoopStatus.EXHAUSTED\n", "                        pass\n", ["tests/test_plan_01.py", "-k", "p03"]),
+    ("P3-daat", "src/sfa/yetzirah/engine.py", '                    daat["shin_defects"] = defects\n', "                    pass\n", ["tests/test_plan_01.py", "-k", "p03"]),
+    ("P3-leak", "src/sfa/yetzirah/engine.py", '                        daat.pop("shin_defects", None)\n', "                        pass\n", ["tests/test_plan_01.py", "-k", "p03"]),
+    ("P3-patience", "src/sfa/yetzirah/engine.py", "        if stall_patience is not None and stall_patience < 1:\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p03"]),
+    ("P6-allowed", "src/sfa_ai/harness.py", "        if call.tool_name not in self._contract.allowed_tools:\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p06"]),
+    ("P6-args", "src/sfa_ai/harness.py", "        if given != expected:\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p06"]),
+    ("P6-error", "src/sfa_ai/harness.py", '            return ToolFailure("TOOL_ERROR", repr(exc), True)\n', "            raise\n", ["tests/test_plan_01.py", "-k", "p06"]),
+    ("P6-count", "src/sfa_ai/harness.py", "            self._used += 1\n", "            pass\n", ["tests/test_plan_01.py", "-k", "p06"]),
+    ("P6-blocking", "src/sfa_ai/harness.py", "is_blocking=not self.recoverable", "is_blocking=False", ["tests/test_plan_01.py", "-k", "p06 or p18"]),
+    ("P6-duplicate", "src/sfa_ai/harness.py", "        if len(self._tools) != len(tools):\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p06"]),
+    ("P8-kill", "src/sfa_ai/sandbox.py", "            if proc.poll() is None:\n                proc.kill()\n", "", ["tests/test_plan_01.py", "-k", "p08"]),
+    ("P10-lock", "src/sfa/assiah/sinks.py", '        with self._lock:\n            if self.state(action_id) != "absent":\n', '        if True:\n            if self.state(action_id) != "absent":\n', ["tests/test_plan_01.py", "-k", "p10"]),
+    ("P10-resolve", "src/sfa/assiah/sinks.py", '            if self.state(action_id) != "prepared":\n', "            if False:\n", ["tests/test_plan_01.py", "-k", "p10"]),
+    ("P10-aborted", "src/sfa/assiah/sinks.py", "            self._states.pop(action_id, None)\n", "            pass\n", ["tests/test_plan_01.py", "-k", "p10"]),
+    ("P10-phase", "src/sfa/assiah/sinks.py", '            raise WalIntegrityError(f"Fase de accion desconocida en {record!r}.")\n', "            pass\n", ["tests/test_plan_01.py", "-k", "p10"]),
+    ("P10-id", "src/sfa/assiah/sinks.py", "json.dumps([run_id, node_id, artifact_version, tool_call_index])", "json.dumps([run_id, node_id, tool_call_index])", ["tests/test_plan_01.py", "-k", "p10"]),
+    ("P13-unknown", "src/sfa/atziluth/axioms.py", "for d in sorted(forward[n]) if d not in forward\n", "for d in sorted(forward[n]) if False\n", ["tests/test_plan_01.py", "-k", "p13"]),
+    ("P13-cycle", "src/sfa/atziluth/axioms.py", "        return (f\"CYCLE: {' -> '.join(str(x) for x in exc.args[1])}\",)\n", "        return ()\n", ["tests/test_plan_01.py", "-k", "p13"]),
+    ("P14-artifact", "src/sfa/yetzirah/graph.py", "        if contract.artifacts:\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p14"]),
+    ("P14-error", "src/sfa/yetzirah/graph.py", '            return used, NodeResult(defects=(StructuredDefect("NODE_ERROR", node_id, repr(exc)),))\n', "            raise\n", ["tests/test_plan_01.py", "-k", "p14"]),
+    ("P14-result", "src/sfa/yetzirah/graph.py", "            if not isinstance(result, NodeResult):\n", "            if False:\n", ["tests/test_plan_01.py", "-k", "p14"]),
+    ("P14-block", "src/sfa/yetzirah/graph.py", "        if any(d.is_blocking for d in result.defects):\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p14"]),
+    ("P14-count", "src/sfa/yetzirah/graph.py", "                self._executions[node_id] += 1\n", "                self._executions[node_id] += 0\n", ["tests/test_plan_01.py", "-k", "p14"]),
+    ("P14-duplicate", "src/sfa/yetzirah/graph.py", "        if len(self._nodes) != len(nodes):\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p14"]),
+    ("P15-undeclared", "src/sfa/yetzirah/graph.py", "            if undeclared:\n", "            if False:\n", ["tests/test_plan_01.py", "-k", "p15"]),
+    ("P15-feedback", "src/sfa/yetzirah/graph.py", "                self._feedback[target] = result.defects\n", "                pass\n", ["tests/test_plan_01.py", "-k", "p15"]),
+    ("P15-stale", "src/sfa/yetzirah/graph.py", "        if any(self._status[d] is not NodeStatus.VALID or self._artifacts[d].version != v for d, v in used):\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p15"]),
+    ("P16-limits", "src/sfa/yetzirah/graph.py", "            limitations=tuple(d for n in members for d in self._limitations.get(n, ())),\n", "            limitations=(),\n", ["tests/test_plan_01.py", "-k", "p16_approval or p16_package or p16_non_blocking"]),
+    ("P16-lineage", "src/sfa/yetzirah/graph.py", "        lineage_ids = [n for n in self._order if n in self._ancestors[node_id]]\n", "        lineage_ids = [n for n in self._order if n != node_id]\n", ["tests/test_plan_01.py", "-k", "p16_approval or p16_package or p16_non_blocking"]),
+    ("P16-human", "src/sfa/yetzirah/graph.py", "            requires_human_approval=self._contract.require_human_approval,\n", "            requires_human_approval=False,\n", ["tests/test_plan_01.py", "-k", "p16_approval or p16_package or p16_non_blocking"]),
+    ("P18-stall", "src/sfa/yetzirah/graph.py", "            stalled = result.loop_status is LoopStatus.STALLED\n", "            stalled = False\n", ["tests/test_plan_01.py", "-k", "p18"]),
+    ("P18-stale", "src/sfa/yetzirah/graph.py", '            self._emit(node_id, used, "none", (stale,), ControllerDecision.REJECT)\n', "            pass\n", ["tests/test_plan_01.py", "-k", "p15 or p18"]),
+    ("P18-permission", "src/sfa/briah/contracts.py", "    if codes & _HARNESS_PERMISSION:\n", "    if False:\n", ["tests/test_plan_01.py", "-k", "p18"]),
+    ("P18-scope", "src/sfa/briah/contracts.py", "    if codes & _HARNESS_SCOPE:\n", "    if False:\n", ["tests/test_plan_01.py", "-k", "p18"]),
+    ("P18-dependency", "src/sfa/briah/contracts.py", "    if decision is ControllerDecision.INVALIDATE_UPSTREAM:\n", "    if False:\n", ["tests/test_plan_01.py", "-k", "p18"]),
+    ("P20-copy", "src/sfa_ai/models.py", "MappingProxyType(dict(self.arguments))", "MappingProxyType(self.arguments)", ["tests/test_plan_01.py", "-k", "p20"]),
+    ("P20-adapter", "src/sfa_ai/adapters.py", '"arguments": dict(s.arguments),', '"arguments": s.arguments,', ["tests"]),
+    ("P27-markers", "tests/conftest.py", '_POSIX_ONLY = ("SubprocessPythonSandbox(", "import resource")', '_POSIX_ONLY = ("SubprocessPythonSandbox(",)', ["tests/test_plan_01.py", "-k", "p27_needs"]),
+    ("P17-uncited", "examples/ex07_research_graph_pipeline/main.py", "                if source not in citable\n", "                if False\n", ["tests/test_examples.py", "-k", "ex07"]),
+    ("P14-deps", "src/sfa/yetzirah/graph.py", "from graphlib import TopologicalSorter\n", "from graphlib import TopologicalSorter\n\nimport sfa.assiah.sinks\n", ["tests/test_plan_01.py", "-k", "p14"]),
+    # El P25 edita ex03: el test que mide el heap de step() por numeros de linea sigue midiendo.
+    ("ex03-measure", "examples/ex03_zero_gc_game_loop/main.py", "            slot[0] += delta * ((idx % 10) + 1)\n", "            slot[0] += delta * ((idx % 10) + 1); self.junk = bytearray(4096)\n", ["tests/test_examples.py", "-k", "zero_gc_hot_loop"]),
 ]
 
 bad = 0
@@ -67,6 +118,8 @@ for name, rel, old, new, target in M:
             cwd=BASE, capture_output=True, text=True, timeout=120,
             env={"PYTHONPATH": "src:.", "PATH": "/usr/bin:/bin", "HOME": str(BASE)},
         )
+    except subprocess.TimeoutExpired:
+        proc = subprocess.CompletedProcess([], 1, "no termina en 120 s", "")
     finally:
         path.write_text(original, encoding="utf-8")
     tail = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else proc.stderr.strip()[-120:]

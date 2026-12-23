@@ -44,6 +44,8 @@ class HarnessPolicyGate:
     def __init__(self, contract: RunContract, tools: Sequence[ToolSpec]) -> None:
         self._contract = contract
         self._tools = {spec.name: spec for spec in tools}
+        if len(self._tools) != len(tools):
+            raise ValueError("ToolSpec duplicado: cada herramienta se registra una sola vez.")
         self._used = 0
         self._lock = threading.Lock()
 

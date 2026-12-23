@@ -31,6 +31,8 @@ class NodeResult:
     defects: tuple[StructuredDefect, ...] = ()
     invalidate: tuple[str, ...] = ()
     checks: tuple[str, ...] = ()
+    # Si el nodo corrio un bucle de reparacion, como termino: la traza distingue un estancamiento.
+    loop_status: LoopStatus | None = None
 
 
 NodeRun = Callable[
@@ -110,7 +112,10 @@ class SephiroticGraphRuntime:
         inputs = {d: self._artifacts[d] for d in node.depends_on}
         used = tuple((d, inputs[d].version) for d in node.depends_on)
         try:
-            return used, node.run(self._contract, inputs, self._feedback.get(node_id, ()))
+            result = node.run(self._contract, inputs, self._feedback.get(node_id, ()))
+            if not isinstance(result, NodeResult):
+                raise TypeError(f"el nodo devolvio {type(result).__name__}, no NodeResult")
+            return used, result
         except Exception as exc:  # un nodo que lanza es un fallo de ese nodo, no del grafo
             return used, NodeResult(defects=(StructuredDefect("NODE_ERROR", node_id, repr(exc)),))
 
@@ -158,8 +163,11 @@ class SephiroticGraphRuntime:
         """Aplica un resultado. Devuelve False si el grafo debe detenerse."""
         node = self._nodes[node_id]
         if any(self._status[d] is not NodeStatus.VALID or self._artifacts[d].version != v for d, v in used):
-            return True  # una invalidacion de esta misma oleada dejo obsoletas sus entradas: se reejecuta
-        self._executions[node_id] += 1
+            # Una invalidacion de esta misma oleada dejo obsoletas sus entradas: el resultado se
+            # descarta y el nodo se reejecuta. Sin esto, un artefacto VALID citaria una version superada.
+            stale = StructuredDefect("GRAPH_STALE_VERSION", node_id, "se reejecuta con las versiones vigentes")
+            self._emit(node_id, used, "none", (stale,), ControllerDecision.REJECT)
+            return True
         if any(d.is_blocking for d in result.defects):
             return self._fail(node_id, used, result.defects, NodeStatus.BLOCKED, ControllerDecision.BLOCK)
         if result.invalidate:
@@ -179,7 +187,9 @@ class SephiroticGraphRuntime:
             defects = result.defects or (
                 StructuredDefect("PAYLOAD_TYPE", node_id, f"se esperaba {node.produces.__name__}"),
             )
-            return self._fail(node_id, used, defects, NodeStatus.FAILED, ControllerDecision.REJECT)
+            stalled = result.loop_status is LoopStatus.STALLED
+            decision = ControllerDecision.STALL_ABORT if stalled else ControllerDecision.REJECT
+            return self._fail(node_id, used, defects, NodeStatus.FAILED, decision)
         version = self._artifacts[node_id].version + 1 if node_id in self._artifacts else 1
         # ponytail: repr() como forma canonica; vale para dataclasses, tuplas y str. Si los
         # payloads llevan dict o set, pasar a json.dumps(sort_keys=True).
@@ -206,6 +216,8 @@ class SephiroticGraphRuntime:
             # Cada nodo escribe solo su propio artefacto: las salidas de una oleada son disjuntas.
             with ThreadPoolExecutor(max_workers=self._max_workers) as pool:
                 results = list(pool.map(self._call, ready))
+            for node_id in ready:  # cuenta ejecuciones reales, se aplique o no su resultado
+                self._executions[node_id] += 1
             for node_id, (used, result) in zip(ready, results):
                 if not self._apply(node_id, used, result):
                     go = False

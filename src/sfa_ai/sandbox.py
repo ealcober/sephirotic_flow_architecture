@@ -104,39 +104,43 @@ class SubprocessPythonSandbox:
                 stdin=stdin_file, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={},
             )
         assert proc.stdout is not None and proc.stderr is not None
-        stdout_fd, stderr_fd = proc.stdout.fileno(), proc.stderr.fileno()
-        out: dict[int, bytearray] = {stdout_fd: bytearray(), stderr_fd: bytearray()}
-        deadline = time.monotonic() + self._timeout
-        failure = ""
-        with selectors.DefaultSelector() as sel:
-            sel.register(proc.stdout, selectors.EVENT_READ)
-            sel.register(proc.stderr, selectors.EVENT_READ)
-            while sel.get_map() and not failure:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    failure = "SANDBOX_TIMEOUT_EXPIRED"
-                    break
-                for key, _ in sel.select(remaining):
-                    data = os.read(key.fd, 65_536)
-                    if not data:
-                        sel.unregister(key.fileobj)
-                        continue
-                    out[key.fd] += data
-                    # El padre no tiene RLIMIT: nunca retiene mas de la cota por flujo.
-                    if len(out[key.fd]) > self._max_output_bytes:
-                        del out[key.fd][self._max_output_bytes:]
-                        failure = "SANDBOX_OUTPUT_LIMIT_EXCEEDED"
+        # Pase lo que pase en el padre (tambien una excepcion a mitad de lectura), el hijo no
+        # queda vivo ni los pipes abiertos.
+        try:
+            stdout_fd, stderr_fd = proc.stdout.fileno(), proc.stderr.fileno()
+            out: dict[int, bytearray] = {stdout_fd: bytearray(), stderr_fd: bytearray()}
+            deadline = time.monotonic() + self._timeout
+            failure = ""
+            with selectors.DefaultSelector() as sel:
+                sel.register(proc.stdout, selectors.EVENT_READ)
+                sel.register(proc.stderr, selectors.EVENT_READ)
+                while sel.get_map() and not failure:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        failure = "SANDBOX_TIMEOUT_EXPIRED"
                         break
-        if not failure:
-            try:
-                proc.wait(timeout=max(0.0, deadline - time.monotonic()))
-            except subprocess.TimeoutExpired:
-                failure = "SANDBOX_TIMEOUT_EXPIRED"
-        if failure:
-            proc.kill()
+                    for key, _ in sel.select(remaining):
+                        data = os.read(key.fd, 65_536)
+                        if not data:
+                            sel.unregister(key.fileobj)
+                            continue
+                        out[key.fd] += data
+                        # El padre no tiene RLIMIT: nunca retiene mas de la cota por flujo.
+                        if len(out[key.fd]) > self._max_output_bytes:
+                            del out[key.fd][self._max_output_bytes:]
+                            failure = "SANDBOX_OUTPUT_LIMIT_EXCEEDED"
+                            break
+            if not failure:
+                try:
+                    proc.wait(timeout=max(0.0, deadline - time.monotonic()))
+                except subprocess.TimeoutExpired:
+                    failure = "SANDBOX_TIMEOUT_EXPIRED"
+        finally:
+            if proc.poll() is None:
+                proc.kill()
             proc.wait()
-        proc.stdout.close()
-        proc.stderr.close()
+            proc.stdout.close()
+            proc.stderr.close()
         stdout = out[stdout_fd].decode("utf-8", errors="replace").strip()
         stderr = out[stderr_fd].decode("utf-8", errors="replace").strip()
         if failure == "SANDBOX_TIMEOUT_EXPIRED":

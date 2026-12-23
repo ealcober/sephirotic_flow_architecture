@@ -99,7 +99,7 @@ The system defines **10 canonical node indices `0..9`** connected by **11 canoni
 
 Long-running work is expressed as a contract, a loop and a graph, each in its own layer:
 
-- **Contract (Briah).** `RunContract` is the supernal triad as data: goal and budgets (Keter), declared artifacts (Jojma), tool and source boundaries (Bina). `contract_hash()` identifies it in every artifact, approval package and trace record. `CompositeGuevuraGuard.from_contract()` and `SwarmOrchestrator.from_contract()` derive the guard and the retry budget from it.
+- **Contract (Briah).** `RunContract` is the supernal triad as data: goal and budgets (Keter), declared artifacts (Jojma), tool and source boundaries (Bina). `contract_hash()` identifies it in every approval package and trace record. `CompositeGuevuraGuard.from_contract()` and `SwarmOrchestrator.from_contract()` derive the guard and the retry budget from it.
 - **Loop (Yetzirah).** `DispatchOutcome` reports `loop_status`, the structured `defects`, the `defect_history` fingerprints and the `attempts` used.
 - **Graph (Yetzirah).** `SephiroticGraphRuntime` runs a validated work graph in waves: a node runs when all its dependencies are valid, independent nodes run in parallel, and every node writes one versioned artifact with its lineage. A verifier can invalidate a declared ancestor: only that node and its transitive dependents are re-run, sibling branches keep their artifacts, and rewinds are bounded by `max_graph_rewinds`.
 - **Approval (Yesod).** `ApprovalPackage` is Yesod's projection of a graph: the final artifact, its exact version lineage, non-blocking limitations and the checks passed. It is refused when any artifact depends on a superseded version.

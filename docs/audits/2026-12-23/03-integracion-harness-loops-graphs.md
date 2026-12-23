@@ -13,7 +13,7 @@ Kéter, Jojmá y Biná actúan como una sola unidad y el flujo conserva la direc
 
 | Qué se afirma | Dónde vive | Qué lo fija |
 | :-- | :-- | :-- |
-| La tríada es un único objeto inmutable, `RunContract`: objetivo y presupuestos (Kéter), artefactos declarados (Jojmá), fronteras de herramientas y fuentes (Biná) | `src/sfa/briah/contracts.py` | `test_p01_*` (5 tests): congelado, hash canónico, presupuestos validados |
+| La tríada es un único objeto inmutable, `RunContract`: objetivo y presupuestos (Kéter), artefactos declarados (Jojmá), fronteras de herramientas y fuentes (Biná) | `src/sfa/briah/contracts.py` | `test_p01_*` (6 tests): congelado, hash canónico, presupuestos validados |
 | El contrato se sella una vez y todos los nodos del grafo reciben el mismo objeto | `SephiroticGraphRuntime.__init__` y `_call` en `src/sfa/yetzirah/graph.py` | `test_p14_all_nodes_see_the_same_sealed_contract` |
 | En el motor la tríada corre como `_normalize_intent` (Kéter → Jojmá → Biná), antes de Jésed y sin nada intercalado | `src/sfa/yetzirah/engine.py` | `tests/test_audit_2026_11_25.py -k p16` (orden 0 → 9) |
 | Lo que vuelve desde abajo entra por arriba: las observaciones como datos de la siguiente intención, las invalidaciones como órdenes de trabajo para un ancestro declarado | `render_untrusted_observations` en `src/sfa_ai/harness.py`; `_apply` en `graph.py` | `test_p07_*`, `test_p15_invalidated_node_receives_defects_as_feedback`, `test_p15_undeclared_return_edge_is_rejected` |
@@ -27,11 +27,11 @@ Kéter, Jojmá y Biná actúan como una sola unidad y el flujo conserva la direc
 
 | Fichero | Líneas | Contenido |
 | :-- | --: | :-- |
-| `src/sfa/yetzirah/graph.py` | 251 | `NodeResult`, `GraphNode`, `GraphRunResult`, `SephiroticGraphRuntime` |
-| `src/sfa_ai/harness.py` | 103 | `ToolFailure`, `ToolSpec`, `HarnessPolicyGate`, `render_untrusted_observations` |
+| `src/sfa/yetzirah/graph.py` | 263 | `NodeResult`, `GraphNode`, `GraphRunResult`, `SephiroticGraphRuntime` |
+| `src/sfa_ai/harness.py` | 105 | `ToolFailure`, `ToolSpec`, `HarnessPolicyGate`, `render_untrusted_observations` |
 | `examples/ex07_research_graph_pipeline/main.py` (y su `__init__.py`) | 192 | `build_pipeline`, `publish`, `run_demo` |
 | `benchmarks/eval_workflows.py` | 156 | `run_scenarios`, `WorkflowEvalReport` |
-| `tests/test_plan_01.py` | 1116 | 88 tests con prefijo `test_pNN_` |
+| `tests/test_plan_01.py` | 1307 | 100 tests con prefijo `test_pNN_` |
 | `tests/test_workflow_regression.py` | 53 | 6 tests, uno por escenario y uno de métricas |
 | `tests/conftest.py` | 37 | `needs_posix`, `function_needs_posix`, `pytest_collection_modifyitems` |
 | `docs/plans/01-sondas/reversiones.py` y `reversiones.out` | — | Arnés de verificación por reversión y su salida |
@@ -52,8 +52,8 @@ Kéter, Jojmá y Biná actúan como una sola unidad y el flujo conserva la direc
 | `src/sfa_ai/adapters.py` | P7, P20, P21 | Aviso de datos no confiables en el prompt de sistema; `dict(s.arguments)`; `MAX_HTTP_RESPONSE_BYTES` |
 | `src/sfa_ai/sandbox.py` | P8, P9, P27 | `max_output_bytes`, `isolate_network`, `_POSIX` |
 | `src/sfa_ai/__init__.py` | P5, P6, P7 | Exporta los símbolos nuevos |
-| `examples/ex03_zero_gc_game_loop/main.py` | P25 | `run_shared_reader` |
-| `tests/test_examples.py` | P17, P25 | 2 tests |
+| `examples/ex03_zero_gc_game_loop/main.py` | P25, P32 | `run_shared_reader`; `measure_hot_loop` mide por línea |
+| `tests/test_examples.py` | P17, P25, P32 | 3 tests |
 | `README.md`, `claude.md` | P1 a P28, P30 | Frases de cada punto, sección «Work Graphs, Bounded Loops & Harness», versión |
 | `pyproject.toml`, `CITATION.cff` | P30 | Versión 1.2.0 |
 | `docs/paper/SFA_English_Whitepaper_v1.2.0.docx` | P30, P31 | Renombrado con `git mv`; 19 sustituciones exactas de texto y una sección 7 nueva de 6 párrafos. Git lo registra como borrado más alta: el `.docx` es un zip comprimido y `git diff -M10%` no reconoce el renombrado; el historial anterior se consulta por la ruta `SFA_English_Whitepaper_v1.1.0.docx` |
@@ -95,28 +95,28 @@ La columna «Llamantes» lista los módulos de `src/`, `examples/` y `benchmarks
 | Write-ahead commit en dos fases | Los mismos tests `p22`; `test_p04_on_commit_cannot_bypass_guevura` (el rechazo ocurre antes de cualquier efecto) | Pasan |
 | Tipado estricto e inmutabilidad | `mypy src tests examples benchmarks` | `Success: no issues found in 47 source files` |
 | Cotas deterministas | `test_p08_*` (salida del sandbox), `test_p21_*` (respuesta HTTP), `test_p15_rewinds_are_bounded` (rondas del grafo), `test_p03_*` (bucle) | Pasan |
-| Allowlists fuera del prompt | `test_p06_*` (7 tests: herramienta, fuente, forma de los argumentos, presupuesto) | Pasan |
-| Idempotencia de los efectos de Maljút | `test_p10_*` (4 tests) y `test_workflow_crash_during_publication_resumes_without_duplicating` | Pasan |
+| Allowlists fuera del prompt | `test_p06_*` (8 tests: herramienta, fuente, forma de los argumentos, presupuesto) | Pasan |
+| Idempotencia de los efectos de Maljút | `test_p10_*` (6 tests) y `test_workflow_crash_during_publication_resumes_without_duplicating` | Pasan |
 | Aislamiento entre instrucciones y observaciones | `test_p07_*` | Pasa |
 
 ---
 
 ## 5. Tests por punto
 
-`tests/test_plan_01.py` (88 tests):
+`tests/test_plan_01.py` (100 tests):
 
 | Punto | Tests | Punto | Tests | Punto | Tests |
 | :-- | --: | :-- | --: | :-- | --: |
-| P1 | 5 | P9 | 2 | P16 | 3 |
-| P2 | 3 | P10 | 4 | P18 | 8 |
-| P3 | 9 | P11 | 2 | P20 | 2 |
+| P1 | 6 | P9 | 2 | P16 | 3 |
+| P2 | 3 | P10 | 6 | P18 | 10 |
+| P3 | 10 | P11 | 2 | P20 | 2 |
 | P4 | 2 | P12 | 2 | P21 | 2 |
 | P5 | 2 | P13 | 4 | P22 | 1 |
-| P6 | 7 | P14 | 8 | P23 | 1 |
-| P7 | 1 | P15 | 4 | P27 | 2 |
-| P8 | 3 | | | P28 | 11 |
+| P6 | 8 | P14 | 11 | P23 | 1 |
+| P7 | 1 | P15 | 5 | P27 | 2 |
+| P8 | 4 | | | P28 | 11 |
 
-Fuera de ese fichero: P17 y P25 en `tests/test_examples.py` (`test_ex07_selective_invalidation_and_approval_package`, `test_ex03_shares_buffer_across_processes`) y P19 en `tests/test_workflow_regression.py` (6 tests). P24, P26, P29 y P30 se aceptan con los `grep` que fija el plan; P31 con las comprobaciones de la sección 6.
+Fuera de ese fichero: P17 y P25 en `tests/test_examples.py` (`test_ex07_selective_invalidation_and_approval_package`, `test_ex03_shares_buffer_across_processes`), P32 en el mismo fichero (`test_zero_gc_measurement_detects_a_step_that_retains_memory`) y P19 en `tests/test_workflow_regression.py` (6 tests). P24, P26, P29 y P30 se aceptan con los `grep` que fija el plan; P31 con las comprobaciones de la sección 6.
 
 Dos mediciones hechas durante la implementación:
 
@@ -131,21 +131,21 @@ Dos mediciones hechas durante la implementación:
 | :-- | :-- |
 | `mypy src tests examples benchmarks` | Sin errores en 47 ficheros |
 | `ruff check .` | `All checks passed!` |
-| `pytest` en Python 3.14 | 224 passed, 0 saltados |
-| `pytest` en Python 3.12 | 224 passed |
+| `pytest` en Python 3.14 | 237 passed, 0 saltados |
+| `pytest` en Python 3.12 | 237 passed |
 | Los 7 ejemplos (`examples/ex01` a `ex07`) | `exit=0` en los 7 |
 | `benchmarks/bench_zero_gc.py` y `benchmarks/eval_workflows.py` | `exit=0` en los 2 |
 | Bloques Python del README | 2 bloques, `ast.parse` los acepta; el de grafos se ejecuta y sus `assert` pasan |
 | Símbolos nuevos citados en README y `claude.md` | 37 comprobados, 37 presentes en `src/` |
 | Versión | `grep -rn "1\.1\.0" pyproject.toml CITATION.cff README.md claude.md` no devuelve nada; el texto del whitepaper no contiene «1.1.0» |
-| Verificación por reversión real | 32 mutaciones de la lógica de producción, aplicadas sobre una copia exportada del índice ([`reversiones.out`](../../plans/01-sondas/reversiones.out)): las 32 hacen fallar los tests de su punto. El P28 no lleva mutación: sus tests ejercitan un guard que esta integración no modifica |
+| Verificación por reversión real | 80 mutaciones de la lógica de producción, aplicadas sobre una copia exportada del índice ([`reversiones.out`](../../plans/01-sondas/reversiones.out)): las 80 hacen fallar los tests de su punto. El P28 no lleva mutación: sus tests ejercitan un guard que esta integración no modifica |
 
-La línea base antes de la integración era de 128 tests; la integración añade 96.
+La línea base antes de la integración era de 128 tests; la integración añade 109.
 
 ---
 
 ## 7. Abierto
 
-- **Windows (P27).** El titular ejecuta el protocolo del P27 sobre el commit de implementación y aporta `docs/plans/01-sondas/gate-win11.out`. Hasta entonces, lo que la documentación dice de Windows es lo que el plan registra como predicción en su §10.
-- **Puntos nuevos anotados en el plan, sin implementar:** P32 (`ex03` identifica `step()` por números de línea) y P33 (el *harness* de `sfa_ai` no tiene ningún ejemplo ejecutable).
-- **Sello.** El plan se cierra con `/challenge-revision` sobre el commit de implementación.
+- **Windows (P27).** El titular ejecuta el protocolo del P27 sobre el último commit de `main` y aporta `docs/plans/01-sondas/gate-win11.out`. Hasta entonces, lo que la documentación dice de Windows es lo que el plan registra como predicción en su §10.
+- **Punto nuevo anotado en el plan, sin implementar:** P33 (el *harness* de `sfa_ai` no tiene ningún ejemplo ejecutable). El P32 (la medición de heap de `ex03`) está resuelto: `measure_hot_loop` agrupa por línea y `test_zero_gc_measurement_detects_a_step_that_retains_memory` fija que sabe fallar.
+- **Sello.** La revisión audita 31 puntos (P1 a P26, P28 a P32). El sello espera a la salida de Windows 11 del P27 y a que el P33 se implemente o pase a otro plan.
