@@ -2,7 +2,7 @@
 
 - **Fecha:** 2026-12-23
 - **Origen:** decisión del titular al cerrar el [plan 02](02-arreglos-y-pendientes-del-plan-01.md): lo que aquel dejó como defecto con fecha, como afirmación sin verificar o como mejora pasa a este plan.
-- **Estado del documento:** ampliado punto a punto con `/challenge-ampliar` (2026-12-23). Siete puntos están en `AMPLIADO` y dos en `BLOQUEO` (§6). La evidencia del esqueleto se verificó contra el código sobre `71d78ea` (etiqueta `v1.2.0`).
+- **Estado del documento:** ampliado punto a punto con `/challenge-ampliar` (2026-12-23). Los nueve puntos están en `AMPLIADO`; no queda ningún bloqueo (§6). La evidencia del esqueleto se verificó contra el código sobre `71d78ea` (etiqueta `v1.2.0`).
 - **Evidencia medida:** las sondas de [`03-sondas/`](03-sondas/) son de solo lectura y miden `94b5881`, que tiene el mismo código que la etiqueta: [`sonda_local.py`](03-sondas/sonda_local.py) trabaja sobre copias exportadas y [`sonda_tabla_mayusculas.py`](03-sondas/sonda_tabla_mayusculas.py) sobre PostgreSQL 16.16 y MySQL 8.0.46 reales. Cada una lleva su predicción escrita en la cabecera. Describen el estado anterior a la implementación.
 - **Reglas:** las del proyecto (`claude.md`, sección 1) y el invariante rector: Kéter, Jojmá y Biná actúan como una sola unidad y el flujo conserva la dirección del Tzimtzum.
 
@@ -103,24 +103,19 @@
 - **Estado:** AMPLIADO
 
 #### P4. Los valores `xhigh` y `max` de `reasoning_effort` se retiraron sin medirlos
-- **Evidencia:** el plan 02 (P10) los retiró del tipo porque no había clave para medirlos. `docs/plans/02-sondas/sonda_reasoning_effort.py` está lista: hace tres llamadas reales y pequeñas.
+- **Evidencia:** el plan 02 (P10) los retiró del tipo porque no había clave para medirlos. `docs/plans/02-sondas/sonda_reasoning_effort.py` hace cuatro llamadas reales y pequeñas: un control con `medium`, una por cada valor en duda y un control negativo con un valor inventado.
 - **Daño:** ninguno: el tipo admite hoy solo lo verificado. Si la API los acepta, se está ofreciendo menos de lo posible.
 - **Sesgo:** conservador.
 - **Falsación:** la salida de la sonda con la clave del titular.
 - **Remedio (medición del titular):** ejecutar la sonda; los valores que la API acepte vuelven al tipo.
 - **Ampliación:**
-  1. **Challenge.** El tipo admite hoy `low`, `medium` y `high` ([adapters.py:50](../../src/sfa_ai/adapters.py#L50) y [adapters.py:290](../../src/sfa_ai/adapters.py#L290)), y el valor viaja tal cual en `reasoning.effort` ([adapters.py:133](../../src/sfa_ai/adapters.py#L133)). La sonda hace una llamada de control con `medium` y una por cada valor en duda. En el entorno de esta ampliación no hay `OPENAI_API_KEY`, así que no se ejecutó. La documentación del proveedor no sustituye a la medición: los valores dependen del modelo.
-  2. **Verificación.** **BLOQUEO:** falta la salida de la sonda, que solo puede dar el titular con su clave. Lo resuelve una de estas dos cosas:
-     - Ejecutar `PYTHONPATH=src python docs/plans/02-sondas/sonda_reasoning_effort.py > docs/plans/03-sondas/sonda_reasoning_effort.out` con la clave en el entorno y commitear la salida.
-     - Retirar el punto del plan y dejarlo solo en el registro del §5. **Es lo recomendado si no hay una clave a mano:** el punto no tiene daño, su sesgo es conservador y ningún otro depende de él.
-  3. **Implementación** (condicionada a la salida de la sonda). Tabla de decisión, escrita antes de medir:
-     - `medium` falla: la sonda no ha medido nada (clave, red o modelo); el punto sigue bloqueado.
-     - Un valor en duda devuelve un plan, o la API responde y el plan no se puede leer: la API lo acepta. Se añade a los dos `Literal` de `adapters.py:50` y `adapters.py:290`.
-     - Un valor en duda devuelve `rechazado`: no cambia el código, y el §5 lo registra como medido y rechazado.
-  4. **Tests.** Por cada valor aceptado, un caso en `tests/test_plan_03.py::test_p4_accepted_efforts_reach_the_payload`: `build_gpt61_sol_planner(reasoning_effort=<valor>, api_key="sk-test").build_request_payload(...)` devuelve un cuerpo con `{"reasoning": {"effort": <valor>}}`, como hace `tests/test_ai_adapters.py:19-25` con `high`. **Aceptación:** `pytest tests/test_plan_03.py -k p4_` pasa y `mypy src tests` no da errores con esos valores escritos como literales. Si la sonda rechaza los dos valores, la aceptación es que `docs/plans/03-sondas/sonda_reasoning_effort.out` exista y el §5 lo cite.
-  5. **Documentación.** Si entra algún valor: la frase «`reasoning_effort` accepts `low`, `medium` and `high`» de `claude.md` ([claude.md:20](../../claude.md#L20)) nombrará también los aceptados. Si no entra ninguno, nada cambia.
-  - **Cierre.** Verificado contra `adapters.py:50`, `:133` y `:290`. No se pudo medir: no hay clave en este entorno. Queda abierto el bloqueo.
-- **Estado:** BLOQUEO
+  1. **Challenge.** El tipo admite hoy `low`, `medium` y `high` ([adapters.py:50](../../src/sfa_ai/adapters.py#L50) y [adapters.py:290](../../src/sfa_ai/adapters.py#L290)), y el valor viaja tal cual en `reasoning.effort` ([adapters.py:133](../../src/sfa_ai/adapters.py#L133)). Medido con la clave del titular el 2026-12-23 ([`sonda_reasoning_effort.out`](03-sondas/sonda_reasoning_effort.out)): `medium`, `xhigh` y `max` devuelven un plan de un paso con `gpt-6.1-sol`, y el valor inventado `sfa-no-existe` se rechaza con HTTP 400. El control negativo es lo que da valor a los «aceptado»: la API valida el campo. Su mensaje de error enumera los valores admitidos: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` y `max`.
+  2. **Verificación.** El bloqueo de la ampliación (faltaba la salida de la sonda) queda resuelto con la medición del apartado 1. `none` y `minimal` solo constan en el mensaje de error de la API: no se han probado con una llamada y no entran en el tipo (§5). Sin bloqueos.
+  3. **Implementación** (en `src/sfa_ai/adapters.py`). La tabla de decisión, escrita antes de medir, decía: un valor en duda que devuelve un plan se añade al tipo; uno rechazado deja el código como está. Los dos devuelven un plan: `xhigh` y `max` se añaden a los dos `Literal`, en [adapters.py:50](../../src/sfa_ai/adapters.py#L50) y [adapters.py:290](../../src/sfa_ai/adapters.py#L290), que pasan a `Literal["low", "medium", "high", "xhigh", "max"]`.
+  4. **Tests.** Nuevo `tests/test_plan_03.py::test_p4_accepted_efforts_reach_the_payload`, con un caso para `xhigh` y otro para `max`: `build_gpt61_sol_planner(reasoning_effort=<valor>, api_key="sk-test").build_request_payload(...)` devuelve un cuerpo con `{"reasoning": {"effort": <valor>}}`, como hace `tests/test_ai_adapters.py:19-25` con `high`. **Aceptación:** `pytest tests/test_plan_03.py -k p4_` pasa y `mypy src tests` no da errores con esos valores escritos como literales.
+  5. **Documentación.** En `claude.md` ([claude.md:20](../../claude.md#L20)), la frase «`reasoning_effort` accepts `low`, `medium` and `high`» pasa a «`reasoning_effort` accepts `low`, `medium`, `high`, `xhigh` and `max`».
+  - **Cierre.** Verificado contra `adapters.py:50`, `:133` y `:290` y con cuatro llamadas reales a la API. La medición cierra lo que el plan 02 dejó sin verificar: la API acepta los dos valores. No queda nada abierto.
+- **Estado:** AMPLIADO
 
 ### 1.3 Mejoras
 
@@ -201,8 +196,8 @@ No son defectos: el sistema hace lo que su documentación dice.
      Alternativa más pequeña: solo la puerta, sin constancia en el WAL. Deja sin cubrir el «quién aprobó» de una acción irreversible, que es lo que una auditoría pide primero.
   2. **Verificación.** Assiah puede importar Briah: la regla de capas solo le prohíbe Yetzirah y `sfa_ai` ([test_architecture.py:30](../../tests/test_architecture.py#L30)). El formato del log sigue siendo legible por el código actual: `_apply` lee `action` y `phase` e ignora las claves de más. El punto depende de P6 (la compactación tiene que conservar la aprobación) y de P9 (el identificador del paquete incluye su contenido). El invariante rector se conserva: la aprobación no toca el `RunContract` sellado, que sigue diciendo si hace falta; se comprueba y se registra abajo, en Assiah, justo antes del efecto.
 
-     **BLOQUEO:** el esqueleto reserva al titular la decisión de cómo se representa una aprobación, y amplía la API pública en Briah y en Assiah. Lo resuelve su respuesta a una pregunta: ¿se adopta el diseño recomendado (`Approval` con aprobador, fecha y hash del contenido, puerta en `IdempotentActionLog.execute_package` y constancia en el WAL)? Con un sí, el punto pasa a `AMPLIADO` tal como está escrito. Con un no, el punto se retira y la aprobación sigue siendo del integrador, como documenta hoy el README.
-  3. **Implementación** (si se adopta).
+     **Decisión del titular (2026-12-23):** se adopta el diseño recomendado: `Approval` con aprobador, fecha y hash del contenido, puerta en `IdempotentActionLog.execute_package` y constancia en el WAL. Sin bloqueos.
+  3. **Implementación.**
      - `src/sfa/briah/contracts.py`: la clase `Approval`, congelada y con `slots`, exportada en `__all__` y en `sfa/__init__.py`.
      - `src/sfa/assiah/sinks.py`:
        - `package_action_id(package)`: la fórmula que P9 deja en `ex07`, movida a la librería y exportada.
@@ -220,8 +215,8 @@ No son defectos: el sistema hace lo que su documentación dice.
      - [README.md:37](../../README.md#L37): «*Example:* `ex07`, which publishes through `IdempotentActionLog.execute_package()`. *Yours:* who approves and how the approval is obtained.»
      - [README.md:93](../../README.md#L93), última frase: «`requires_human_approval` travels in the package and `IdempotentActionLog.execute_package()` enforces it: the effect runs only with an `Approval` that names the artifact's content hash, and the approval is recorded with the action in the WAL.»
      - `claude.md` ([claude.md:17](../../claude.md#L17)): la misma frase, tras la de `derive_action_id()`. `Approval` se añade a la lista de contratos de Briah en README ([README.md:58](../../README.md#L58)) y en `claude.md` (línea 15).
-  - **Cierre.** Verificado contra `graph.py:329`, `ex07 main.py:157-174`, `test_architecture.py:27-30` y `sinks.py:358-373`. El punto queda escrito entero y a la espera de la decisión del titular.
-- **Estado:** BLOQUEO
+  - **Cierre.** Verificado contra `graph.py:329`, `ex07 main.py:157-174`, `test_architecture.py:27-30` y `sinks.py:358-373`. Con la decisión del titular no queda nada abierto.
+- **Estado:** AMPLIADO
 
 #### P8. `redo()` no vuelve a ejecutar el efecto externo de un despacho
 - **Evidencia:** `redo()` llama a `before_commit` y no a `external_materialize` ([engine.py:643-651](../../src/sfa/yetzirah/engine.py#L643-L651)), que es un argumento de cada despacho y no un *hook* del motor. La consecuencia para quien combina `undo()` con compensación y después `redo()` no está medida.
@@ -286,8 +281,6 @@ No son defectos: el sistema hace lo que su documentación dice.
 
 | Punto | Qué hace falta | Recomendación |
 | :-- | :-- | :-- |
-| P4 | **Bloqueo.** Ejecutar la sonda con su clave de la API, o retirar el punto | Retirarlo si no hay una clave a mano: no tiene daño y nada depende de él |
-| P7 | **Bloqueo.** Aceptar o rechazar el diseño de la aprobación escrito en el punto | Aceptarlo: deja constancia de quién aprobó una acción irreversible, en el mismo log que la hace única |
 | P1 y P2 | Repetir el gate en Windows sobre el commit de implementación y dejar la salida en `docs/plans/03-sondas/gate-win11.out` | Con el mismo protocolo de las mediciones del plan 02; el sello espera a esa salida |
 | P2 | La carpeta `data/` que ya existe en su árbol de trabajo | Borrarla: es salida de demostración, git la ignora y los ejemplos dejan de usarla |
 | §2 | Decidir si las dos propuestas pasan a ser puntos | Ninguna de las dos, por lo dicho en el §2 |
@@ -295,6 +288,7 @@ No son defectos: el sistema hace lo que su documentación dice.
 
 **Decisiones ya tomadas.**
 
+- 2026-12-23: el titular ejecuta la sonda de `reasoning_effort` con su clave (P4) y adopta el diseño de la aprobación humana escrito en P7.
 - 2026-12-23: el titular acepta que el nombre de su cuenta de Windows quede en las tres versiones antiguas de `gate-win11.out` que conserva el historial (`dd9e8a3`, `c7a556d`, `ea5450c`). El historial no se reescribe.
 
 ---
@@ -306,14 +300,14 @@ No son defectos: el sistema hace lo que su documentación dice.
 - P1 va primero: es el único con fecha.
 - P3, P8 y P9 corrigen un sesgo optimista y van antes que las mejoras.
 - P7 va después de P6 y de P9: su compactación conserva la aprobación y su identificador es el de P9.
-- P7 y P4 esperan al titular (§6). `challenge-implementar` no arranca mientras estén en `BLOQUEO`.
+- P4 va el último: son dos líneas de tipo y no condiciona a ningún otro.
 - Cada punto con código añade su mutación al arnés de reversiones ([`reversiones.py`](01-sondas/reversiones.py)); las que el plan deja sin ancla (`P6-args`, `02-P16-case` y, con P7, `02-P20`) se ponen al día en el punto que las toca.
 
 ---
 
 ## 5. Registro de afirmaciones sin verificar
 
-- Los valores `xhigh` y `max` de `reasoning_effort` (P4): sin clave de la API en el entorno de la ampliación.
+- Los valores `none` y `minimal` de `reasoning_effort` (P4): la API los enumera como admitidos en su mensaje de error; no se han probado con una llamada.
 - Que la construcción del paquete falle a partir del 2027-02-18 (P1): lo afirma el aviso de `setuptools`; no se puede medir antes de esa fecha.
 - Que `ex04` y `ex06` limpien su directorio temporal en Windows (P2): `ex07` y `ex08` lo hacen con el mismo patrón; lo confirmará el gate de Windows tras implementar.
 - El comportamiento del guard SQL en motores que pliegan a mayúsculas los nombres sin comillas (P3): el conjunto verificado es SQLite 3, PostgreSQL 16 y MySQL 8.0.
@@ -323,8 +317,7 @@ No son defectos: el sistema hace lo que su documentación dice.
 
 ## 6. Bloqueos abiertos
 
-- **P4 — valores `xhigh` y `max`.** Falta la salida de `sonda_reasoning_effort.py` con la clave del titular. Se resuelve ejecutándola o retirando el punto. Recomendación: retirarlo si no hay clave.
-- **P7 — aprobación humana en la librería.** Falta la decisión del titular sobre el diseño escrito en el punto (`Approval` con aprobador, fecha y hash del contenido; puerta en `IdempotentActionLog.execute_package`; constancia en el WAL). Recomendación: aceptarlo.
+Ninguno. Los dos que dejó la ampliación se resolvieron el 2026-12-23: P4 con la medición del titular y P7 con su decisión.
 
 ---
 
@@ -335,4 +328,5 @@ No son defectos: el sistema hace lo que su documentación dice.
 - **P3, esqueleto:** hablaba de la tabla. Medido: el nombre de la base de datos tiene el mismo hueco (`APP.users`).
 - **P2, esqueleto:** daba el sesgo por neutro. Medido: la salida de `ex04` que enseña el README cambia con cada ejecución.
 - **Al preparar la sonda del P2:** se daban por 9 los comandos de verificación del README. Son 10 (`sonda_local.out`, sección P2); el test exige «al menos 9».
+- **P4, plan 02:** retiró `xhigh` y `max` del tipo por no poder medirlos. Medido con la clave del titular: la API los acepta, y rechaza un valor inventado. *Lección:* retirar lo no medido fue lo correcto mientras no había dato; un control negativo es lo que convierte «no dio error» en una medición.
 - **Sonda del P9, primera versión:** dio «contenido distinto: False» porque modificaba un campo que `Source` no tiene. Corregida antes de usar el dato. *Lección:* una sonda que no cambia lo que dice cambiar confirma cualquier cosa; se comprueba primero que la entrada es distinta.

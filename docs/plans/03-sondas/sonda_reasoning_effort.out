@@ -1,0 +1,8 @@
+reasoning_effort=medium: aceptado, plan de 1 pasos
+reasoning_effort=xhigh: aceptado, plan de 1 pasos
+reasoning_effort=max: aceptado, plan de 1 pasos
+reasoning_effort=sfa-no-existe: rechazado -> HTTP 400 desde https://api.openai.com/v1/responses: {
+  "error": {
+    "message": "Invalid value: 'sfa-no-existe'. Supported values are: 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', and 'max'.",
+    "type": "invalid_request_error",
+

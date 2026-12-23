@@ -482,7 +482,7 @@ Heredadas del §10 del plan 01. No tienen punto porque dependen de entornos que 
 - El comportamiento de los vectores SQL en versiones de PostgreSQL y MySQL distintas de 16.16 y 8.0.46, y en otros motores. Lo resolvería repetir `docs/plans/01-sondas/sonda_sql_motores.py` con esos paquetes.
 - Que ningún usuario del motor tenga un Guevurá no determinista: el corte por estancamiento compara huellas de defectos y da por hecho que el mismo candidato produce el mismo veredicto. Por eso `stall_patience` nace desactivado en el motor.
 - En MySQL sobre Linux los nombres de tabla distinguen mayúsculas: una tabla que solo difiera en mayúsculas de una permitida (`USERS` frente a `users`) pasa el guard, que compara en minúsculas lo no entrecomillado. Exige que esa tabla exista; lo resolvería comparar siempre la grafía exacta, que rechazaría consultas legítimas en PostgreSQL.
-- Los valores `xhigh` y `max` de `reasoning_effort` (P10): retirados sin medir. Lo resolvería `sonda_reasoning_effort.py` con una clave.
+- Los valores `xhigh` y `max` de `reasoning_effort` (P10): retirados sin medir. Lo resolvería `sonda_reasoning_effort.py` con una clave. Medidos el 2026-12-23 en el [plan 03](03-evolucion-tras-v1.2.0.md) (P4): la API acepta los dos.
 
 - La tabla de nombres hebreos, colores (escala de la Reina) y planetas del P13 procede del conocimiento del agente, no del repositorio. La resuelve el repaso del titular antes de implementar.
 - El P16 está medido contra SQLite; en PostgreSQL y MySQL lo resolverá repetir `sonda_sql_motores.py` con los vectores nuevos.
