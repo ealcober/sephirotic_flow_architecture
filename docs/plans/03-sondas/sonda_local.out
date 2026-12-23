@@ -1,0 +1,34 @@
+commit: 94b5881 | python 3.14.5
+== P1. Licencia en pyproject.toml
+  (a HEAD) exit=0 setuptools=['84.2.1'] aviso=SI METADATA=['License: MIT', 'License-File: LICENSE']
+  (b license="MIT", setuptools>=77.0) exit=0 setuptools=['84.2.1'] aviso=no METADATA=['License-Expression: MIT', 'License-File: LICENSE']
+  (c license="MIT", setuptools<77) exit=1 setuptools=['76.1.0'] aviso=no METADATA=[]
+      error: ['configuration error: `project.license` must be valid exactly by one definition (2 matches found):', 'ValueError: invalid pyproject.toml config: `project.license`.']
+  entorno nuevo 3.14: pip install -e '.[dev]' exit=0 aviso=no | ['License: MIT'] | pytest: 300 passed, 1 skipped in 16.06s
+  entorno nuevo 3.12: pip install -e '.[dev]' exit=0 aviso=no | ['License: MIT'] | pytest: 300 passed, 1 skipped in 13.85s
+== P2. Ficheros que dejan los comandos del README
+  pasada 1: 10 comandos, codigos de salida distintos de 0: 0 | ex04: 'Tiferet (5) rehidratado desde WAL: 2 asientos'
+  pasada 2: 10 comandos, codigos de salida distintos de 0: 0 | ex04: 'Tiferet (5) rehidratado desde WAL: 4 asientos'
+  ficheros nuevos: ['data/ai_ledger.wal', 'data/ai_ledger.wal.lock', 'data/ledger.wal', 'data/ledger.wal.lock']
+  ficheros versionados que cambian: []
+    data/ai_ledger.wal: 368 -> 736 bytes
+    data/ai_ledger.wal.lock: 0 -> 0 bytes
+    data/ledger.wal: 226 -> 452 bytes
+    data/ledger.wal.lock: 0 -> 0 bytes
+== P3. Coste de la regla candidata sobre la suite, y SQLite
+  SQLite 3.45.1: CREATE TABLE USERS -> table USERS already exists | FROM USERS -> [('ok',)] | FROM "USERS" -> [('ok',)]
+  pytest con la regla candidata: 1 failed, 299 passed, 1 skipped in 15.45s
+    FAILED tests/test_plan_02.py::test_p16_quoted_table_with_other_case_is_rejected
+== P5. Argumento no declarado en ToolSpec
+  solo el declarado      : ok
+  declarado + uno de mas : ToolFailure(code='INVALID_ARGUMENTS', message="faltan [], sobran ['limit'].", recoverable=True)
+== P6. Apertura de IdempotentActionLog segun el numero de acciones
+    2000 acciones: 4000 registros, 526673 bytes, abrir 70.7 ms | un registro por accion: 103514 bytes, abrir 7.2 ms | x9.8
+   20000 acciones: 40000 registros, 5346674 bytes, abrir 847.0 ms | un registro por accion: 1055122 bytes, abrir 89.9 ms | x9.4
+== P8. redo() y el efecto externo de un despacho
+  efecto en external_materialize: tras dispatch, undo y redo -> estado=5 mundo exterior=[] (DIVERGEN)
+  efecto en before_commit       : tras dispatch, undo y redo -> estado=5 mundo exterior=[5] (coinciden)
+  efecto en maljut_sink         : tras dispatch, undo y redo -> estado=5 mundo exterior=[5] (coinciden)
+== P9. Identificador de publicacion de ex07
+  contenido distinto: True | version: 1 y 1 | mismo contract_hash: True | mismo publication_id: True
+carpeta temporal borrada
