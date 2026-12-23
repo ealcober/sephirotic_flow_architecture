@@ -39,7 +39,7 @@
 [P2-status] detectada (rc=1) 1 failed, 2 passed, 88 deselected
 [P3-exhausted] detectada (rc=1) 1 failed, 2 passed, 91 deselected
 [P3-daat] detectada (rc=1) 1 failed, 5 passed, 91 deselected
-[P3-leak] detectada (rc=1) 1 failed, 5 passed, 91 deselected
+[P3-leak] detectada (rc=1) 1 failed, 9 passed, 91 deselected
 [P3-patience] detectada (rc=1) 1 failed, 8 passed, 91 deselected
 [P6-allowed] detectada (rc=1) 1 failed, 93 deselected
 [P6-args] detectada (rc=1) 1 failed, 3 passed, 93 deselected
@@ -76,7 +76,9 @@
 [P20-adapter] detectada (rc=1) 1 failed, 1 passed
 [P27-markers] detectada (rc=1) 1 failed, 100 deselected
 [P17-uncited] detectada (rc=1) 1 failed, 12 deselected
+[P34-message] detectada (rc=1) 1 failed, 100 deselected
+[P34-fail-closed] detectada (rc=1) 1 failed, 100 deselected
 [P14-deps] detectada (rc=1) 1 failed, 7 passed, 90 deselected
 [ex03-measure] detectada (rc=1) 1 failed, 12 deselected
 
-mutaciones: 80 | no detectadas o abortadas: 0
+mutaciones: 82 | no detectadas o abortadas: 0

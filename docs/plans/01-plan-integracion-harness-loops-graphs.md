@@ -650,8 +650,8 @@ Convenciones:
   3. **Implementación.** `benchmarks/eval_workflows.py` con `run_scenarios() -> WorkflowEvalReport`:
      - Escenarios: nominal; fuentes contradictorias (el informe declara la contradicción); evidencia insuficiente (`BLOCKED`); fuente obsoleta en una rama (invalidación selectiva); caída a mitad de la publicación (reanudación sin duplicar).
      - Métricas: `quality`, `efficiency` (ejecuciones de nodo por artefacto aceptado), `recovery`, `integrity` (aceptaciones falsas, rechazos falsos y violaciones bloqueadas) y `reliability` (efectos duplicados).
-  4. **Tests.** `tests/test_workflow_regression.py`, un test por escenario y `test_workflow_metrics_have_no_false_accepts_or_duplicates`. **Aceptación:** `pytest tests/test_workflow_regression.py` pasa y `python benchmarks/eval_workflows.py` termina con `exit=0`.
-  5. **Documentación.** README (bloque de verificación): se añade `python benchmarks/eval_workflows.py`.
+  4. **Tests.** `tests/test_workflow_regression.py`, un test por escenario y `test_workflow_metrics_have_no_false_accepts_or_duplicates`. **Aceptación:** `pytest tests/test_workflow_regression.py` pasa y `python -m benchmarks.eval_workflows`, desde la raíz del repositorio, termina con `exit=0`.
+  5. **Documentación.** README (bloque de verificación): se añade `python -m benchmarks.eval_workflows`. Se ejecuta como módulo porque importa `examples`, que no forma parte del paquete instalado.
   - **Cierre.** Verificado por diseño sobre el grafo prototipado: los cinco escenarios se expresan con `build_pipeline` y un corpus distinto. Sin prototipo propio. No queda nada abierto.
 - **Estado:** AUDITADO
 
@@ -926,7 +926,7 @@ Aparecieron al implementar y al medir en Windows. El P32 resultó ser un test fa
   2. **Implementación.** El `FileNotFoundError` del consumidor lleva la ruta buscada y las dos causas posibles (el creador ya cerró, o este proceso resuelve otro directorio temporal). El test de la auditoría 01 que lanza el consumidor hereda el entorno del proceso de test.
   3. **Tests.** `test_p34_consumer_resolving_another_temp_dir_fails_closed`. **Aceptación:** `pytest tests/test_plan_01.py -k p34` pasa.
   4. **Documentación.** README (fila «Shared Memory IPC») y `claude.md` §3.3: «Creator and consumers must resolve the same temporary directory (`tempfile.gettempdir()`), where the lock file lives; a consumer that resolves another one fails with `FileNotFoundError`.»
-- **Estado:** IMPLEMENTADO
+- **Estado:** AUDITADO
 
 ---
 
@@ -1200,3 +1200,68 @@ Tercera ejecución del protocolo, sobre `bf419d7` (salida en el commit `ea5450c`
 - Los 16 saltados son los mismos de las dos corridas anteriores: 15 por el sandbox y 1 por borrar un fichero abierto.
 - Cierre del P27: estado `AUDITADO`; retirados los seis `pragma: no cover` de las ramas `win32` de `engine.py` y `sinks.py` (cambio de comentarios, posterior a la medición y sin efecto en el comportamiento); README y `claude.md` dicen «The WAL and `ZeroGCBuffer` are verified on Linux and on Windows 11.»
 - El hallazgo se cerró en la tercera de las tres rondas que admite.
+
+---
+
+## 16. Segunda revisión zero-trust (challenge-revision, 2026-12-23)
+
+Sobre el estado de `main` tras `a127f2a`. Desde la primera revisión (`511bf21`) el código cambió en tres commits de remediación del gate de Windows (P27 y P34); se leyó ese diff entero y se volvió a comprobar todo lo demás desde cero.
+
+| # | Punto | Severidad | Hallazgo | Remediación |
+| :-- | :-- | :-- | :-- | :-- |
+| H16 | P34 | MENOR | El comentario del constructor de `ZeroGCBuffer` nombraba solo una de las dos causas por las que un consumidor no encuentra el cerrojo | Comentario completado |
+| H17 | P19, P31 | MENOR | El README daba `python benchmarks/eval_workflows.py`, que sin `PYTHONPATH` termina con `ModuleNotFoundError: No module named 'examples'` | El README da `python -m benchmarks.eval_workflows`, medido con `exit=0` sin `PYTHONPATH`; criterio del P19 sincronizado. El test que ejecute los comandos del README tal como están escritos es el P1 del [plan 02](02-arreglos-y-pendientes-del-plan-01.md) |
+
+Sin hallazgos bloqueantes.
+
+| Comprobación | Resultado |
+| :-- | :-- |
+| `mypy src tests examples benchmarks` | Sin errores en 47 ficheros |
+| `ruff check .` | `All checks passed!` |
+| `pytest` en Python 3.14 y 3.12 | 238 passed en los dos, 0 saltados |
+| Gate en Windows 11 (P27) | [`gate-win11.out`](01-sondas/gate-win11.out): 222 passed, 16 skipped, 0 failed, 7 ejemplos con `exit=0` |
+| Criterios de aceptación de P1 a P32 y P34 | Ejecutados uno a uno: pasan todos |
+| Los 9 comandos Python del bloque de verificación del README, sin `PYTHONPATH` | `exit=0` en los 9 |
+| Verificación por reversión real | 82 mutaciones ([`reversiones.out`](01-sondas/reversiones.out)): 82 detectadas, incluidas las dos del P34 |
+| Documentación | 2 bloques Python del README válidos, el de grafos ejecutado; 37 símbolos citados presentes en `src/` |
+
+---
+
+## SELLO DE AUDITORÍA (challenge-revision)
+
+- **Estado**: SELLADO Y AUDITADO
+- **Alcance verificado**: `P1` a `P32` y `P34` (33 puntos, 100 % conformes). El `P33` no forma parte del alcance: se trasladó al punto P9 del [plan 02](02-arreglos-y-pendientes-del-plan-01.md) por decisión del titular.
+- **Archivos auditados**:
+  - Producción: `src/sfa/atziluth/axioms.py`, `src/sfa/briah/contracts.py`, `src/sfa/yetzirah/engine.py`, `src/sfa/yetzirah/graph.py`, `src/sfa/assiah/sinks.py`, `src/sfa/__init__.py`, `src/sfa_ai/models.py`, `src/sfa_ai/guardrails.py`, `src/sfa_ai/harness.py`, `src/sfa_ai/reconciler.py`, `src/sfa_ai/adapters.py`, `src/sfa_ai/sandbox.py`, `src/sfa_ai/__init__.py`.
+  - Ejemplos y benchmarks: `examples/ex03_zero_gc_game_loop/main.py`, `examples/ex07_research_graph_pipeline/main.py`, `benchmarks/eval_workflows.py`.
+  - Tests: `tests/test_plan_01.py`, `tests/test_workflow_regression.py`, `tests/test_examples.py`, `tests/conftest.py`, `tests/test_audit_2026_11_25.py`.
+  - Documentación: `README.md`, `claude.md`, `docs/paper/SFA_English_Whitepaper_v1.2.0.docx`, `docs/audits/2026-12-23/03-integracion-harness-loops-graphs.md`, `pyproject.toml`, `CITATION.cff`.
+  - Evidencia: `docs/plans/01-sondas/reversiones.py` y `reversiones.out`, `gate-win11.out`, `sonda_sql_motores.py` y su salida.
+- **Símbolos y conexiones sellados**:
+  - `contracts.py::RunContract` -> `graph.py`, `sfa_ai/guardrails.py`, `sfa_ai/harness.py`, `sfa_ai/reconciler.py`, `ex07`
+  - `axioms.py::LoopStatus`, `StructuredDefect` -> `contracts.py`, `engine.py`, `graph.py`, `sfa_ai/models.py`, `sfa_ai/harness.py`, `ex07`, `eval_workflows.py`
+  - `axioms.py::validate_flow_graph`, `flow_ancestors` -> `graph.py`
+  - `contracts.py::ApprovalPackage`, `ArtifactEnvelope`, `DecisionTraceRecord`, `classify_failure_layer` -> `graph.py`, `ex07`, `eval_workflows.py`
+  - `engine.py::SephiroticEngine(stall_patience=…)` -> `sfa_ai/reconciler.py`, `ex07`
+  - `graph.py::SephiroticGraphRuntime` -> `ex07` y, a través de él, `eval_workflows.py`
+  - `sinks.py::IdempotentActionLog`, `derive_action_id` -> `ex07`, `eval_workflows.py`
+  - `sfa_ai/harness.py::render_untrusted_observations` -> `sfa_ai/reconciler.py`
+  - `sfa_ai/harness.py::HarnessPolicyGate`, `sfa_ai/models.py::HarnessRunState`, `HarnessRunStateRota`, y los dos `from_contract` -> solo `tests/test_plan_01.py` (plan 02, P9)
+  - `sfa_ai/adapters.py::MAX_HTTP_RESPONSE_BYTES`, `sfa_ai/sandbox.py::_POSIX` -> uso interno de su módulo, fijado por `tests/test_plan_01.py`
+  - `ex03::measure_hot_loop` -> `tests/test_examples.py`
+- **Verificación técnica**: Tests [OK: 238 en Python 3.14 y 3.12; 222 passed y 16 skipped en Windows 11] | Linter/Tipos [OK: ruff limpio, mypy sin errores en 47 ficheros] | Documentación [OK: símbolos citados presentes, bloques Python válidos, comandos del README ejecutados]
+- **Restricciones / Invariantes Vigentes**:
+  - Kéter, Jojmá y Biná son una sola unidad, `RunContract`, sellada antes del descenso: ningún nodo, herramienta ni retorno la modifica. Lo que vuelve desde abajo entra por arriba como intención nueva o como órdenes de trabajo para un ancestro declarado.
+  - `graph.py` importa solo `sfa.atziluth.axioms`, `sfa.briah.contracts` y la librería estándar; Assiah no importa Yetzirah.
+  - Un retorno del grafo solo puede apuntar a un ancestro declarado en `may_invalidate`, y las rondas están acotadas por `max_graph_rewinds`.
+  - Un `ApprovalPackage` solo existe si todo su linaje está `VALID`; un resultado cuyas entradas se invalidaron en su misma oleada se descarta y se reejecuta.
+  - `on_commit` que devuelve un objeto distinto pasa otra vez por Guevurá antes de cualquier efecto; el descenso 0 → 9 no cambia cuando devuelve el mismo objeto.
+  - El bucle de reparación termina siempre con un motivo (`LoopStatus`) y nunca publica el último borrador inválido; `stall_patience` está desactivado por defecto en el motor.
+  - `IdempotentActionLog`: un proceso por registro; una acción `prepared` no se repite hasta que `resolve` la cierra.
+  - El WAL verifica la última trama contra la penúltima antes de añadir, y sus LSN son contiguos desde 1.
+  - `ZeroGCBuffer`: creador y consumidores resuelven el mismo directorio temporal; un consumidor que no encuentra el cerrojo falla en cerrado.
+  - `SubprocessPythonSandbox` requiere POSIX, acota la salida por flujo y mata al hijo en cualquier salida del padre.
+  - Cero dependencias de terceros, `mypy --strict` y estado en `@dataclass(frozen=True, slots=True)`.
+  - Lo que este plan dejó sin medir o sin resolver está en el [plan 02](02-arreglos-y-pendientes-del-plan-01.md).
+
+---

@@ -116,7 +116,8 @@ class ZeroGCBuffer:
         # Descriptor abierto una vez: flock excluye procesos; el threading.Lock excluye hilos que
         # comparten este descriptor (flock no bloquea dos veces la misma descripcion de fichero).
         # Solo el creador crea el fichero: un consumidor que no lo encuentra llega tarde (el
-        # creador ya cerro) y falla en vez de bloquear sobre un fichero que nadie mas comparte.
+        # creador ya cerro) o resuelve otro directorio temporal, y falla en vez de bloquear sobre
+        # un fichero que nadie mas comparte.
         try:
             self._ipc_lock_fh: BinaryIO = self._ipc_lock_path.open("a+b" if create else "r+b")
         except FileNotFoundError as exc:

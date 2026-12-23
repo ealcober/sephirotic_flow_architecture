@@ -276,7 +276,7 @@ python examples/ex07_research_graph_pipeline/main.py
 python benchmarks/bench_zero_gc.py
 
 # 4. Deterministic workflow scenarios (contract + loop + graph) and their metrics
-python benchmarks/eval_workflows.py
+python -m benchmarks.eval_workflows
 ```
 
 ---

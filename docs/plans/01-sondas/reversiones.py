@@ -98,6 +98,8 @@ M: list[tuple[str, str, str, str, list[str]]] = [
     ("P20-adapter", "src/sfa_ai/adapters.py", '"arguments": dict(s.arguments),', '"arguments": s.arguments,', ["tests"]),
     ("P27-markers", "tests/conftest.py", '_POSIX_ONLY = ("SubprocessPythonSandbox(", "import resource")', '_POSIX_ONLY = ("SubprocessPythonSandbox(",)', ["tests/test_plan_01.py", "-k", "p27_needs"]),
     ("P17-uncited", "examples/ex07_research_graph_pipeline/main.py", "                if source not in citable\n", "                if False\n", ["tests/test_examples.py", "-k", "ex07"]),
+    ("P34-message", "src/sfa/yetzirah/engine.py", "este proceso resuelve otro directorio temporal (TMPDIR/TEMP) que el creador.", "x", ["tests/test_plan_01.py", "-k", "p34"]),
+    ("P34-fail-closed", "src/sfa/yetzirah/engine.py", '.open("a+b" if create else "r+b")', '.open("a+b")', ["tests/test_plan_01.py", "-k", "p34"]),
     ("P14-deps", "src/sfa/yetzirah/graph.py", "from graphlib import TopologicalSorter\n", "from graphlib import TopologicalSorter\n\nimport sfa.assiah.sinks\n", ["tests/test_plan_01.py", "-k", "p14"]),
     # El P25 edita ex03: el test que mide el heap de step() por numeros de linea sigue midiendo.
     ("ex03-measure", "examples/ex03_zero_gc_game_loop/main.py", "            slot[0] += delta * ((idx % 10) + 1)\n", "            slot[0] += delta * ((idx % 10) + 1); self.junk = bytearray(4096)\n", ["tests/test_examples.py", "-k", "zero_gc_hot_loop"]),

@@ -122,7 +122,7 @@ Fuera de ese fichero: P17 y P25 en `tests/test_examples.py` (`test_ex07_selectiv
 Dos mediciones hechas durante la implementación:
 
 - **P25.** Cuando cada lector arranca por su cuenta, la detección de un cerrojo ausente depende del azar: con 300 incrementos por lector el total es 600 con cerrojo y sin él; con 20 000, sin cerrojo se pierden actualizaciones en 4 de 5 corridas; con 200 000, en 5 de 5. Por eso los lectores se anotan al adjuntarse y esperan una señal de salida común. Así, con 2 lectores y 100 000 incrementos, sin cerrojo se pierden actualizaciones en 10 de 10 corridas (totales entre 101 599 y 133 095 sobre 200 000) y con cerrojo el total es exacto en 10 de 10.
-- **P19.** `python benchmarks/eval_workflows.py`: `quality 1.00`, `efficiency 1.19` ejecuciones de nodo por artefacto aceptado (19 sobre 16), `recovery 1.00`, `false_accepts=0`, `false_rejects=0`, `blocked_violations=2`, `duplicate_effects=0`.
+- **P19.** `python -m benchmarks.eval_workflows`: `quality 1.00`, `efficiency 1.19` ejecuciones de nodo por artefacto aceptado (19 sobre 16), `recovery 1.00`, `false_accepts=0`, `false_rejects=0`, `blocked_violations=2`, `duplicate_effects=0`.
 
 ---
 
@@ -139,7 +139,7 @@ Dos mediciones hechas durante la implementación:
 | Bloques Python del README | 2 bloques, `ast.parse` los acepta; el de grafos se ejecuta y sus `assert` pasan |
 | Símbolos nuevos citados en README y `claude.md` | 37 comprobados, 37 presentes en `src/` |
 | Versión | `grep -rn "1\.1\.0" pyproject.toml CITATION.cff README.md claude.md` no devuelve nada; el texto del whitepaper no contiene «1.1.0» |
-| Verificación por reversión real | 80 mutaciones de la lógica de producción, aplicadas sobre una copia exportada del índice ([`reversiones.out`](../../plans/01-sondas/reversiones.out)): las 80 hacen fallar los tests de su punto. El P28 no lleva mutación: sus tests ejercitan un guard que esta integración no modifica |
+| Verificación por reversión real | 82 mutaciones de la lógica de producción, aplicadas sobre una copia exportada del índice ([`reversiones.out`](../../plans/01-sondas/reversiones.out)): las 82 hacen fallar los tests de su punto. El P28 no lleva mutación: sus tests ejercitan un guard que esta integración no modifica |
 
 La línea base antes de la integración era de 128 tests; la integración añade 110.
 
@@ -148,5 +148,5 @@ La línea base antes de la integración era de 128 tests; la integración añade
 ## 7. Abierto
 
 - **Windows (P27).** Gate en verde en Windows 11 (10.0.26300, Python 3.13.14), tercera corrida de `docs/plans/01-sondas/gate-win11.out`: mypy y ruff limpios, 222 passed, 16 skipped (los que dependen de POSIX), 0 failed y 7 ejemplos con `exit=0`. Las dos primeras corridas destaparon el P34: la ruta del cerrojo de `ZeroGCBuffer` depende del directorio temporal de cada proceso; el consumidor falla en cerrado diciendo la causa y la restricción está documentada.
-- **Pendientes trasladados:** lo que el plan 01 dejó abierto está en `docs/plans/02-arreglos-y-pendientes-del-plan-01.md` (12 puntos), entre ellos el ejemplo ejecutable del *harness* (antes P33) y el comando `python benchmarks/eval_workflows.py`, que hoy exige `PYTHONPATH=src:.`. El P32 (la medición de heap de `ex03`) está resuelto: `measure_hot_loop` agrupa por línea y `test_zero_gc_measurement_detects_a_step_that_retains_memory` fija que sabe fallar.
-- **Sello.** La revisión audita 31 puntos (P1 a P26, P28 a P32) y el P27 se cierra con el gate de Windows 11. El sello del plan 01 espera solo a la auditoría del P34.
+- **Pendientes trasladados:** lo que el plan 01 dejó abierto está en `docs/plans/02-arreglos-y-pendientes-del-plan-01.md` (12 puntos), entre ellos el ejemplo ejecutable del *harness* (antes P33) y un test que ejecute los comandos del README tal como están escritos (`eval_workflows` se lanza como módulo, `python -m benchmarks.eval_workflows`, porque por ruta exige `PYTHONPATH`). El P32 (la medición de heap de `ex03`) está resuelto: `measure_hot_loop` agrupa por línea y `test_zero_gc_measurement_detects_a_step_that_retains_memory` fija que sabe fallar.
+- **Sello.** La revisión audita 31 puntos (P1 a P26, P28 a P32) y el P27 se cierra con el gate de Windows 11. El plan 01 está sellado: 33 puntos auditados (P1 a P32 y P34); el sello está al final del plan.
