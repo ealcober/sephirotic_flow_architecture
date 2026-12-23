@@ -91,20 +91,19 @@
 - **Estado:** BLOQUEO
 
 #### P4. En Windows el cerrojo desiste a los 10 segundos; en POSIX espera sin límite
-- **Evidencia:** las ramas `win32` llaman a `msvcrt.locking(..., msvcrt.LK_LOCK, 1)` ([engine.py:141](../../src/sfa/yetzirah/engine.py#L141), [sinks.py:101](../../src/sfa/assiah/sinks.py#L101)) y las de POSIX a `fcntl.flock(..., LOCK_EX)`. Según la documentación de `msvcrt.locking`, `LK_LOCK` reintenta una vez por segundo y lanza `OSError` al décimo intento. Los tests de Windows del plan 01 mantienen el cerrojo microsegundos.
+- **Evidencia:** las ramas `win32` llaman a `msvcrt.locking(..., msvcrt.LK_LOCK, 1)` ([engine.py:141](../../src/sfa/yetzirah/engine.py#L141), [sinks.py:101](../../src/sfa/assiah/sinks.py#L101)) y las de POSIX a `fcntl.flock(..., LOCK_EX)`. Medido en Windows 11 con [`sonda_cerrojo.py`](02-sondas/sonda_cerrojo.py) ([salida](02-sondas/sonda_cerrojo_win11.out)): con el cerrojo retenido 12 segundos por otro proceso, `ipc_lock()` y `materialize()` lanzan `OSError: [Errno 36] Resource deadlock avoided` a los 9,1 s. Los tests de Windows del plan 01 mantienen el cerrojo microsegundos.
 - **Daño:** camino abierto: en Windows, un escritor que retiene el cerrojo más de 10 segundos hace que los demás lancen `OSError` en `ipc_lock()` y en el WAL, mientras que en Linux esperan.
 - **Sesgo:** optimista: la documentación dice «verified on Linux and on Windows 11» y esta diferencia no está escrita.
 - **Falsación:** que, con el cerrojo retenido 12 segundos por otro proceso, el comportamiento en Windows sea el mismo que en Linux, o que la diferencia esté documentada y fijada por un test.
 - **Remedio (medición del titular, y código o documentación):** medir en Windows 11; después, reintentar hasta obtenerlo o documentar el límite.
 - **Ampliación:**
   1. **Challenge.** Primero hay que saber si el defecto existe. Línea base medida en Linux con [`sonda_cerrojo.py`](02-sondas/sonda_cerrojo.py): con el cerrojo retenido 12 segundos por otro proceso, el que espera lo obtiene a los 12,0 s sin excepción, en `ipc_lock()` y en `materialize()` ([`sonda_cerrojo_linux.out`](02-sondas/sonda_cerrojo_linux.out)). Si Windows lanza `OSError` a los 10 segundos, el remedio es que las dos plataformas se comporten igual: sondear con `LK_NBLCK` y una espera corta hasta obtenerlo, sin límite, como `flock`. De paso desaparece el reintento de un segundo de `LK_LOCK`. Las dos ramas `win32` están en capas distintas y Assiah no puede importar Yetzirah: el bucle, de cuatro líneas, se escribe en los dos sitios, como hoy.
-  2. **Verificación.** No se puede ejecutar en Linux.
-     - **BLOQUEO:** falta `docs/plans/02-sondas/sonda_cerrojo_win11.out`, la misma sonda ejecutada en Windows 11. Si muestra `OSError`, el punto pasa a `AMPLIADO` con la implementación de abajo. Si muestra «obtenido sin excepcion» a los ~12 s, el punto se cae y se cierra sin cambios.
-  3. **Implementación** (si la sonda confirma la predicción). En las ramas `win32` de `engine.py` y `sinks.py`, la llamada con `LK_LOCK` pasa a un bucle: `msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)`; si lanza `OSError`, `time.sleep(0.01)` y otra vez.
+  2. **Verificación.** La sonda en Windows 11 confirma la predicción: `OSError` a los 9,1 s en los dos casos, frente a los 12,0 s sin excepción de Linux. El arreglo no se puede ejecutar en Linux: lo comprueba el titular repitiendo la sonda en Windows tras la implementación, como en el P27 del plan 01. El bucle solo reintenta ante un cerrojo ocupado (`EACCES` o `EDEADLK`); cualquier otro `OSError` se propaga, para no girar sin fin sobre un descriptor inválido. Sin bloqueos.
+  3. **Implementación.** En las ramas `win32` de `engine.py` y `sinks.py`, la llamada con `LK_LOCK` pasa a un bucle: `msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)`; si lanza `OSError` con `errno` igual a `EACCES` o `EDEADLK`, `time.sleep(0.01)` y otra vez.
   4. **Tests.** `test_p04_waiter_gets_the_lock_when_the_holder_releases` (retención de 1 segundo, corre en las dos plataformas) y `test_p04_lock_outlasts_ten_seconds_on_windows` (retención de 12 segundos, solo en `win32`). **Aceptación:** en Windows 11, `python docs/plans/02-sondas/sonda_cerrojo.py 12` imprime «obtenido sin excepcion» en sus dos líneas, y `pytest tests/test_plan_02.py -k p04` pasa en las dos plataformas.
   5. **Documentación.** Ninguna si las dos plataformas quedan iguales: la frase «verified on Linux and on Windows 11» pasa a ser cierta también bajo contención larga.
-  - **Cierre.** Verificada la línea base de Linux. Queda abierto el bloqueo: la medición en Windows.
-- **Estado:** BLOQUEO
+  - **Cierre.** Verificado con la sonda en Linux (12,0 s, sin excepción) y en Windows 11 (`OSError` a los 9,1 s). La predicción se cumple. Queda el paso del titular tras implementar: repetir la sonda en Windows, que no bloquea.
+- **Estado:** AMPLIADO
 
 #### P5. La rama de fallo en cerrado del aislamiento de red no tiene test
 - **Evidencia:** con `isolate_network=True`, si `os.unshare` falla el hijo escribe `SFA_NETWORK_NOT_ISOLATED` y sale con 125 ([sandbox.py:69](../../src/sfa_ai/sandbox.py#L69)). El §10 del plan 01 lo registra: «no hay forma portable de hacer fallar `os.unshare` sin privilegios». Ninguna mutación de `reversiones.py` toca esa rama.
@@ -200,7 +199,7 @@
 - **Ampliación:**
   1. **Challenge.** Es una lista de valores permitidos, y esta arquitectura solo permite lo verificado. La forma barata de verificarlo es una llamada real por valor, que solo puede hacer quien tiene credenciales. [`sonda_reasoning_effort.py`](02-sondas/sonda_reasoning_effort.py) hace tres llamadas pequeñas (`medium` de control, `xhigh` y `max`) y no escribe la clave.
   2. **Verificación.** Sin `OPENAI_API_KEY` la sonda termina con código 2 y no mide (comprobado).
-     - **BLOQUEO:** falta `docs/plans/02-sondas/sonda_reasoning_effort.out`, de la sonda ejecutada por el titular con su clave. Con «aceptado» en los dos valores, el punto se cierra sin cambios de código. Con «rechazado» en alguno, pasa a `AMPLIADO` con la implementación de abajo. Sin clave disponible, la alternativa es la decisión del titular de retirar los dos valores hasta poder medirlos.
+     - **BLOQUEO:** falta `docs/plans/02-sondas/sonda_reasoning_effort.out`, de la sonda ejecutada por el titular con su clave. Se intentó el 2026-12-23 en la sesión de Windows: `OPENAI_API_KEY` no existe en ese entorno y la sonda no se ejecutó. Con «aceptado» en los dos valores, el punto se cierra sin cambios de código. Con «rechazado» en alguno, pasa a `AMPLIADO` con la implementación de abajo. Sin clave disponible, la alternativa es la decisión del titular de retirar los dos valores hasta poder medirlos.
   3. **Implementación** (solo para los valores rechazados, en `adapters.py`). Se retirarán del `Literal` de `LLMConfig.reasoning_effort` y del de `build_gpt61_sol_planner`.
   4. **Tests.** Ninguno nuevo de unidad: el tipo lo comprueba mypy. **Aceptación:** la salida de la sonda guardada en el repositorio, y `grep -n "reasoning_effort: Literal" src/sfa_ai/adapters.py` mostrando solo los valores que la sonda aceptó.
   5. **Documentación.** README (inicio rápido) y `claude.md` (`adapters.py`) no nombran esos valores hoy; si se retiran, no cambia nada. Si se confirman, `claude.md`: «`reasoning_effort` accepts `low`, `medium`, `high`, `xhigh` and `max`, verified against the API.»
@@ -230,12 +229,13 @@
 - **Remedio (medición del titular):** repetir el protocolo con esas dos versiones.
 - **Ampliación:**
   1. **Challenge.** El proyecto declara `requires-python = ">=3.12"` y en Linux se verifica con 3.12 y 3.14. En Windows solo consta 3.13. La versión que más importa es 3.12, el suelo declarado: es la única en la que `ZeroGCBuffer` toma la rama sin el parámetro `track` de `SharedMemory`.
-  2. **Verificación.** Es una medición del titular con un criterio que él puede ejecutar; no pide ninguna decisión. Sin bloqueos. Predicción escrita antes de medir: el gate pasa en las dos versiones con los mismos 16 tests saltados.
+  2. **Verificación.** Predicción escrita antes de medir: el gate pasa en las dos versiones con los mismos 16 tests saltados. Se intentó el 2026-12-23: la máquina de Windows solo tiene Python 3.13 de Microsoft Store, sin lanzador `py`, y la sesión no instala intérpretes por su cuenta.
+     - **BLOQUEO:** falta que el titular elija. O instala Python 3.12 en esa máquina (es el suelo que declara el proyecto, y basta con esa versión) y se repite el gate; o el punto se cierra dejando escrito que en Windows la versión verificada es la 3.13.
   3. **Implementación.** Ninguna de código. El titular ejecuta el protocolo del P27 del plan 01 con cada intérprete, sobre el commit de esta ampliación, y guarda `docs/plans/02-sondas/gate-win11-py312.out` y `gate-win11-py314.out`.
   4. **Tests.** Ninguno nuevo. **Aceptación:** las dos salidas muestran mypy sin errores, ruff limpio, `pytest` con 0 fallos y saltados solo los tests que dependen de POSIX, y los ejemplos con `exit=0`. Un fallo se anota como punto nuevo.
   5. **Documentación.** README (plataformas) y `claude.md` §3.5, tras las mediciones: «…verified on Linux (Python 3.12 and 3.14) and on Windows 11 (Python 3.12, 3.13 and 3.14).» Si una versión no se mide, no se nombra.
-  - **Cierre.** Verificado contra `pyproject.toml:10` y la cabecera de `gate-win11.out`. Queda abierto el paso del titular, que no bloquea.
-- **Estado:** AMPLIADO
+  - **Cierre.** Verificado contra `pyproject.toml:10` y la cabecera de `gate-win11.out`. Queda abierto el bloqueo: la elección del titular.
+- **Estado:** BLOQUEO
 
 ### 2.5 Presentación y publicación
 
@@ -443,9 +443,9 @@ El titular aportó un informe externo con cinco huecos. Los cinco se midieron co
 | Punto | Qué hace falta |
 | :-- | :-- |
 | P3 | Decidir si `ZeroGCBuffer` gana un parámetro `lock_dir` |
-| P4 | `sonda_cerrojo.py` en Windows 11 (en curso: el titular la lanza sobre el commit de esta ampliación) |
+| P4 | Resuelto (2026-12-23): la sonda en Windows 11 confirma el defecto. Tras implementar, repetirla |
 | P10 | `sonda_reasoning_effort.py` con la clave del titular, o la decisión de retirar los dos valores |
-| P12 | El gate en Windows con Python 3.12 y 3.14 (en curso, con la misma sesión de Windows) |
+| P12 | Instalar Python 3.12 en la máquina de Windows y repetir el gate, o cerrar el punto con Windows verificado en 3.13 |
 | P13 | Resuelto (2026-12-23): nombre latino y hebreo y color tradicional de cada Sefirá, y nombre planetario de Jésed y Guevurá hacia abajo. Queda repasar la tabla del punto |
 | P14 | Qué hacer con las dos direcciones de correo del historial y con la ruta de usuario de `gate-win11.out`; la descripción y los *topics* del repositorio; si se añaden `SECURITY.md` y `CONTRIBUTING.md`; y el cambio de visibilidad |
 
@@ -476,7 +476,7 @@ Heredadas del §10 del plan 01. No tienen punto porque dependen de entornos que 
 - Que `os.unshare(CLONE_NEWUSER | CLONE_NEWNET)` esté disponible fuera del host de desarrollo. Lo resolvería ejecutar `tests/test_plan_01.py -k p09` en cada entorno de despliegue; donde no lo esté, los dos tests se saltan y `isolate_network` falla en cerrado.
 - El comportamiento de los vectores SQL en versiones de PostgreSQL y MySQL distintas de 16.16 y 8.0.46, y en otros motores. Lo resolvería repetir `docs/plans/01-sondas/sonda_sql_motores.py` con esos paquetes.
 - Que ningún usuario del motor tenga un Guevurá no determinista: el corte por estancamiento compara huellas de defectos y da por hecho que el mismo candidato produce el mismo veredicto. Por eso `stall_patience` nace desactivado en el motor.
-- La frase sobre `msvcrt.locking` del P4 procede de su documentación y no se ha ejecutado.
+- Que el bucle con `LK_NBLCK` del P4 espere en Windows lo mismo que `flock` en Linux: está escrito desde Linux y lo resolverá repetir `sonda_cerrojo.py` en Windows tras la implementación.
 
 - La tabla de nombres hebreos, colores (escala de la Reina) y planetas del P13 procede del conocimiento del agente, no del repositorio. La resuelve el repaso del titular antes de implementar.
 - El P16 está medido contra SQLite; en PostgreSQL y MySQL lo resolverá repetir `sonda_sql_motores.py` con los vectores nuevos.
@@ -494,6 +494,6 @@ Cuatro, tras la ampliación del 2026-12-23. `challenge-implementar` no arranca m
 | Punto | Qué falta | Quién lo resuelve |
 | :-- | :-- | :-- |
 | P3 | Decidir si `ZeroGCBuffer` gana el parámetro `lock_dir` (recomendación: sí) | El titular |
-| P4 | `sonda_cerrojo_win11.out`: la sonda del cerrojo en Windows 11 | El titular, con la sesión de Windows |
+| P12 | Elegir: instalar Python 3.12 en Windows y repetir el gate, o cerrar con Windows verificado en 3.13 | El titular |
 | P10 | `sonda_reasoning_effort.out` con su clave, o decidir retirar `xhigh` y `max` | El titular |
 | P14 | Cuatro decisiones: correos del historial, ruta de usuario, descripción y *topics*, y sección «Security» | El titular |
