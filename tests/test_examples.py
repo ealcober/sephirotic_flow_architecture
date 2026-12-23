@@ -49,6 +49,11 @@ def test_zero_gc_hot_loop_has_zero_traced_heap() -> None:
     assert game_loop.measure_hot_loop(frames=60) == 0
 
 
+def test_ex03_shares_buffer_across_processes() -> None:
+    # Los lectores arrancan a la vez con una senal comun: sin ipc_lock() se pierden actualizaciones.
+    assert game_loop.run_shared_reader(readers=2, increments=100_000) == 200_000.0
+
+
 def test_wal_ledger_rehydrates_and_balance_is_zero(tmp_path: Path) -> None:
     log_path = tmp_path / "ledger.wal"
     state, view = ledger_demo.run_demo(log_path)
@@ -118,3 +123,22 @@ def test_ex06_hybrid_ai_to_wal_pipeline(tmp_path: Path) -> None:
     assert res.shin_cycles == 1
     assert res.persisted_entries == 2
     assert sum(res.balances.values()) == 0
+
+
+def test_ex07_selective_invalidation_and_approval_package(tmp_path: Path) -> None:
+    from examples.ex07_research_graph_pipeline import main as research_demo
+
+    result, published = research_demo.run_demo(tmp_path / "publications.wal")
+    assert str(result.status) == "accepted" and result.rewinds == 1
+    versions = {a.artifact_id: a.version for a in result.artifacts}
+    assert (versions["challenge"], versions["discover"]) == (1, 2)
+    package = result.package
+    assert package is not None
+    assert [(n, v) for n, v, _ in package.lineage] == [("discover", 2), ("challenge", 1), ("synthesize", 2)]
+    brief = package.artifact.payload
+    assert isinstance(brief, research_demo.Brief)
+    # Cada afirmacion cita una fuente vigente del corpus; la obsoleta y la conclusion sin fuente no entran.
+    assert [source for _, source in brief.claims] == ["hash-chain", "wal-fsync"]
+    assert brief.contradictions == ("fsync-cost",)
+    assert [d.code for d in package.limitations] == ["CONTRADICTORY_SOURCES"]
+    assert published == [research_demo.publication_id(package)]

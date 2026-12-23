@@ -13,7 +13,13 @@ from contextvars import ContextVar
 from multiprocessing.shared_memory import SharedMemory
 from pathlib import Path
 from typing import BinaryIO, Callable, Generic, Literal, TypeVar, overload
-from sfa.atziluth.axioms import NODES_PER_TREE, SephirotNode, validate_topology_axioms
+from sfa.atziluth.axioms import (
+    NODES_PER_TREE,
+    LoopStatus,
+    SephirotNode,
+    StructuredDefect,
+    validate_topology_axioms,
+)
 from sfa.briah.contracts import (
     DispatchOutcome,
     RotaPath,
@@ -109,7 +115,13 @@ class ZeroGCBuffer:
         self._ipc_lock_path = Path(tempfile.gettempdir()) / f"sfa_shm_{self._shm.name}.lock"
         # Descriptor abierto una vez: flock excluye procesos; el threading.Lock excluye hilos que
         # comparten este descriptor (flock no bloquea dos veces la misma descripcion de fichero).
-        self._ipc_lock_fh: BinaryIO = self._ipc_lock_path.open("a+b")
+        # Solo el creador crea el fichero: un consumidor que no lo encuentra llega tarde (el
+        # creador ya cerro) y falla en vez de bloquear sobre un fichero que nadie mas comparte.
+        try:
+            self._ipc_lock_fh: BinaryIO = self._ipc_lock_path.open("a+b" if create else "r+b")
+        except FileNotFoundError:
+            self._shm.close()
+            raise
         self._ipc_thread_lock = threading.Lock()
         self._finalizer = weakref.finalize(
             self, _cleanup_shm, self._shm, self._owns_segment, self._ipc_lock_fh, self._ipc_lock_path
@@ -242,10 +254,10 @@ class ZeroGCBuffer:
 class SephiroticEngine(Generic[S, I]):
     """Motor Sefirotico Determinista con I/O no bloqueante para lectores, OCC y soporte async.
 
-    Guevura validates every candidate against its base state. `on_commit` and
-    `reconcile_concurrent` receive already validated states and
-    must preserve the Guevura invariant (in `SwarmOrchestrator` they only append or
-    retract approved plans).
+    Guevura validates every candidate against its base state. When `on_commit` returns a
+    different object, Tiferet sends it back to Guevura (canonical pair 6) before any side
+    effect; an invalid result is rejected. `reconcile_concurrent` must preserve the Guevura
+    invariant (in `SwarmOrchestrator` it only retracts approved plans).
     """
 
     def __init__(
@@ -269,6 +281,7 @@ class SephiroticEngine(Generic[S, I]):
         netsaj_schedule: Callable[[S], None] | None = None,
         yesod_project: Callable[[S], object] | None = None,
         maljut_sink: Callable[[object], None] | None = None,
+        stall_patience: int | None = None,
     ) -> None:
         if not validate_topology_axioms():
             raise RuntimeError("Axiomas topologicos SFA inconsistentes.")
@@ -278,6 +291,10 @@ class SephiroticEngine(Generic[S, I]):
             raise ValueError("max_cas_retries debe ser mayor que cero.")
         if max_reconciliation_steps < 1:
             raise ValueError("max_reconciliation_steps debe ser mayor que cero.")
+        if stall_patience is not None and stall_patience < 1:
+            raise ValueError("stall_patience debe ser mayor que cero.")
+        # None: el bucle agota su presupuesto aunque Guevura repita el mismo defecto.
+        self._stall_patience = stall_patience
         self._tiferet_state: S = initial_state
         self._version: int = 0
         self._rota_codec = rota_codec
@@ -381,38 +398,63 @@ class SephiroticEngine(Generic[S, I]):
                     expected_version = self._version
 
                 candidate = self._jesed(base_state, normalized_intent)
-                accepted_candidate: S | None = None
+                # La aceptacion es una bandera: un estado None que Guevura valida es un estado.
+                accepted = False
+                loop_status = LoopStatus.REJECTED
+                defects: tuple[StructuredDefect, ...] = ()
+                history: list[frozenset[tuple[str, str]]] = []
+                attempt = 0
 
                 for attempt in range(1, self._max_steps + 1):
                     verdict = self._guevura(candidate, base_state)
                     if verdict.valid:
-                        accepted_candidate = candidate
+                        accepted = True
                         break
-                    if self._shin is not None and attempt < self._max_steps:
-                        candidate = self._shin.assimilate_entropy(
-                            candidate, list(verdict.errors), attempt
-                        )
-                    else:
+                    defects = verdict.structured()
+                    history.append(frozenset(d.fingerprint for d in defects))
+                    if any(d.is_blocking for d in defects):
+                        loop_status = LoopStatus.BLOCKED
                         break
+                    patience = self._stall_patience
+                    if (
+                        patience is not None
+                        and len(history) > patience
+                        and len(set(history[-(patience + 1):])) == 1
+                    ):
+                        loop_status = LoopStatus.STALLED
+                        break
+                    if self._shin is None:
+                        break
+                    if attempt == self._max_steps:
+                        loop_status = LoopStatus.EXHAUSTED
+                        break
+                    # Las ordenes de trabajo estructuradas viajan por el bus Daat; la firma de
+                    # Shin no cambia.
+                    get_daat_context()["shin_defects"] = defects
+                    candidate = self._shin.assimilate_entropy(candidate, verdict.messages(), attempt)
 
-                if accepted_candidate is None:
+                if not accepted:
                     with self._lock:
                         return DispatchOutcome(
                             accepted=False,
                             status="rejected",
                             state=self._tiferet_state,
                             version=self._version,
+                            loop_status=loop_status,
+                            defects=defects,
+                            defect_history=tuple(history),
+                            attempts=attempt,
                         )
 
                 # Serializar solo el tramo I/O sin bloquear lectores de engine.state ni Jesed
                 with self._io_lock:
                     with self._lock:
-                        candidate_to_commit = accepted_candidate
+                        candidate_to_commit = candidate
                         if self._version != expected_version:
                             if self._merge_on_conflict is None:
                                 continue
                             merged = self._merge_on_conflict(
-                                accepted_candidate, self._tiferet_state, normalized_intent
+                                candidate, self._tiferet_state, normalized_intent
                             )
                             if merged is None:
                                 continue
@@ -425,6 +467,21 @@ class SephiroticEngine(Generic[S, I]):
                             if self._on_commit is not None
                             else candidate_to_commit
                         )
+                        # Si on_commit transforma el estado, Tiferet lo devuelve a Guevura (par
+                        # canonico 6) antes de cualquier efecto externo. Un on_commit que devuelve
+                        # el mismo objeto no ha cambiado nada: el descenso 0 -> 9 sigue intacto.
+                        if committed is not candidate_to_commit:
+                            post_commit = self._guevura(committed, self._tiferet_state)
+                            if not post_commit.valid:
+                                return DispatchOutcome(
+                                    accepted=False,
+                                    status="rejected",
+                                    state=self._tiferet_state,
+                                    version=self._version,
+                                    defects=post_commit.structured(),
+                                    defect_history=tuple(history),
+                                    attempts=attempt,
+                                )
                         # El snapshot de Hod se codifica y verifica (ROTA) antes de cualquier
                         # efecto externo; bajo _io_lock ningun otro mutador cambia el estado.
                         hod_snapshot = self._encode_snapshot(self._tiferet_state)
@@ -447,6 +504,8 @@ class SephiroticEngine(Generic[S, I]):
                         status="committed",
                         state=committed,
                         version=new_version,
+                        defect_history=tuple(history),
+                        attempts=attempt,
                     )
 
             with self._lock:

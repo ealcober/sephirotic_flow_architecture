@@ -1,0 +1,34 @@
+[P1] detectada (rc=1) 1 failed, 4 passed, 83 deselected
+[P1b] detectada (rc=1) 1 failed, 1 passed, 83 deselected
+[P2] detectada (rc=1) 1 failed, 85 deselected
+[P3-blocked] detectada (rc=1) 1 failed, 79 deselected
+[P3-stall] detectada (rc=1) 1 failed, 1 passed, 79 deselected
+[P4] detectada (rc=1) 1 failed, 86 deselected
+[P5] detectada (rc=1) 1 failed, 86 deselected
+[P6-source] detectada (rc=1) 1 failed, 1 passed, 81 deselected
+[P6-budget] detectada (rc=1) 1 failed, 2 passed, 81 deselected
+[P7] detectada (rc=1) 1 failed, 87 deselected
+[P8] detectada (rc=1) 1 failed, 85 deselected
+[P9] detectada (rc=1) 1 failed, 86 deselected
+[P10] detectada (rc=1) 1 failed, 1 passed, 84 deselected
+[P11] detectada (rc=1) 1 failed, 86 deselected
+[P12] detectada (rc=1) 1 failed, 86 deselected
+[P13] detectada (rc=1) 1 failed, 2 passed, 84 deselected
+[P14-wave] detectada (rc=1) 1 failed, 80 deselected
+[P14-type] detectada (rc=1) 1 failed, 3 passed, 80 deselected
+[P15-selective] detectada (rc=1) 1 failed, 84 deselected
+[P15-bound] detectada (rc=1) 1 failed, 2 passed, 84 deselected
+[P16] detectada (rc=1) 1 failed, 1 passed, 85 deselected
+[P18] detectada (rc=1) 1 failed, 80 deselected
+[P17] detectada (rc=1) 1 failed, 11 deselected
+[P19] detectada (rc=1) 1 failed, 3 passed
+[P20] detectada (rc=1) 1 failed, 86 deselected
+[P21] detectada (rc=1) 1 failed, 87 deselected
+[P21-error] detectada (rc=1) 1 failed, 87 deselected
+[P22] detectada (rc=1) 1 failed, 87 deselected
+[P23] detectada (rc=1) 1 failed, 87 deselected
+[P25] detectada (rc=1) 1 failed, 11 deselected
+[P27] detectada (rc=1) 1 failed, 87 deselected
+[P27-conftest] detectada (rc=1) 1 failed, 87 deselected
+
+mutaciones: 32 | no detectadas o abortadas: 0

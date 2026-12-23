@@ -8,19 +8,19 @@
 
 **Sephirotic Flow Architecture (SFA)** is a deterministic, zero-dependency software architectural pattern and reference implementation in **Python 3.12+** that synthesizes **Clean Architecture** inward dependency rules, **CQRS**, **write-ahead commits in two phases**, and **Unidirectional State Flow** over a 4-layer (*Olamot*) and 10-node (*Sephirot `0..9`*) topology connected by **11 canonical channel pairs (11 undirected edges, 22 directed arcs)**, walked in both directions of the Tree: descending (*Or Yashar*) and ascending (*Or Chozer*).
 
-Implemented exclusively on top of the **Python standard library**, SFA provides an auditable control loop for **low-jitter deterministic state updates** (via contiguous, IPC-synchronized `SharedMemory` buffers) and **bounded self-healing orchestration for Agentic AI** (`sfa_ai`) with pre-execution AST/SQL allowlist guardrails and OS-level `RLIMIT` subprocess sandboxing.
+Implemented exclusively on top of the **Python standard library**, SFA provides an auditable control loop for **low-jitter deterministic state updates** (via contiguous, IPC-synchronized `SharedMemory` buffers) and **bounded self-healing orchestration for Agentic AI** (`sfa_ai`) with pre-execution AST/SQL allowlist guardrails and OS-level `RLIMIT` subprocess sandboxing. On top of the engine, a sealed `RunContract`, a repair loop that stops with a reason and a work-graph runtime with selective invalidation (see [Work Graphs, Bounded Loops & Harness](#work-graphs-bounded-loops--harness)) carry long-running agentic work.
 
-> **Full Technical Specification (Whitepaper):** Consult the formal specification document at [`docs/paper/SFA_English_Whitepaper_v1.1.0.docx`](docs/paper/SFA_English_Whitepaper_v1.1.0.docx).
+> **Full Technical Specification (Whitepaper):** Consult the formal specification document at [`docs/paper/SFA_English_Whitepaper_v1.2.0.docx`](docs/paper/SFA_English_Whitepaper_v1.2.0.docx).
 
 ---
 
 ## Why SFA? Institutional Architectural Guarantees
 
-1. **Write-Ahead Commit in Two Phases & Non-Blocking I/O:** `SephiroticEngine` separates optimistic proposal generation (*Jésed*) and invariant validation (*Guevurá*) from state locking (`_lock`) and external I/O (`_io_lock`). Phase 1 (under `_io_lock`): `before_commit` and `external_materialize` receive the validated candidate, whose Hod snapshot is already encoded and ROTA-verified. Phase 2 (under `_lock`): the state is published and the version incremented. Readers of `engine.state` only observe states whose Phase 1 completed. When `external_materialize` raises, the state is not published; the caller compensates `before_commit` effects by wrapping `external_materialize` (as `SwarmOrchestrator._materialize_candidate` does). Native `asyncio` support: `dispatch_async()`, `execute_goal_async()`. Guevura validates every candidate against its base state; `on_commit` and `reconcile_concurrent` receive already validated states and must preserve the Guevura invariant (in `SwarmOrchestrator` they only append or retract approved plans).
+1. **Write-Ahead Commit in Two Phases & Non-Blocking I/O:** `SephiroticEngine` separates optimistic proposal generation (*Jésed*) and invariant validation (*Guevurá*) from state locking (`_lock`) and external I/O (`_io_lock`). Phase 1 (under `_io_lock`): `before_commit` and `external_materialize` receive the validated candidate, whose Hod snapshot is already encoded and ROTA-verified. Phase 2 (under `_lock`): the state is published and the version incremented. Readers of `engine.state` only observe states whose Phase 1 completed. When `external_materialize` raises, the state is not published; the caller compensates `before_commit` effects by wrapping `external_materialize` (as `SwarmOrchestrator._materialize_candidate` does). Native `asyncio` support: `dispatch_async()`, `execute_goal_async()`. Guevura validates every candidate against its base state. When `on_commit` returns a different object, Tiferet sends it back to Guevura (canonical pair 6) before any side effect; an invalid result is rejected. `reconcile_concurrent` must preserve the Guevura invariant (in `SwarmOrchestrator` it only retracts approved plans). The repair loop stops with a reason: `blocked` (a blocking defect, no retry), `stalled` (same defect fingerprint repeated, opt-in via `stall_patience`), `exhausted` (budget spent) or `rejected` (no reconciler). The last invalid draft is never published. Structured defects reach Shin through the Daat bus.
 2. **Canonical Flow Map & Runtime Algebraic Verification:** The 10 nodes name the stages of `SephiroticEngine`'s pipeline. The 11 canonical pairs (11 undirected edges, i.e. 22 directed arcs) form the conceptual flow map, validated structurally by `validate_topology_axioms()`: contiguous indices 0..9, distinct edges and BFS connectivity. The engine runs a fixed pipeline of optional stage hooks; the topology documents that flow without constraining execution. At runtime (`verify_rota=True`), every Hod snapshot is checked to decode back to the exact state (`backward(forward(state)) == state`) before any side effect runs, and the algebraic verifiers `verify_rota_roundtrip()` / `verify_rota_laws()` check left inverse and forward stability over sample sets.
-3. **Tamper-Evident $O(1)$ Write-Ahead Log (`WriteAheadLogSink`):** Persists frames formatted as `LSN|CRC32|CHAIN_HASH|JSON_PAYLOAD\n` with `SHA-256` / `HMAC-SHA256` hash chaining, `os.fsync()`, parent directory `fsync`, cross-platform file locking (`fcntl.flock` / `msvcrt.locking`), $O(1)$ EOF tail-seek for multi-writer LSN discovery, $O(1)$-RAM streaming startup recovery, Group Commit mode (`sync_mode="deferred"` + `flush_sync()`), and bounded chunked compaction (`compact(..., chunk_size=256)`). On open, the WAL streams every frame verifying CRC32 and the hash chain. An incomplete last line (interrupted write) is truncated and fsynced together with its directory. Any complete invalid line stops the open with `WalIntegrityError` and leaves the file untouched for analysis. Frames have exactly four fields, `LSN|CRC32|CHAIN|JSON`; any other shape fails verification. Under the exclusive lock, an incomplete tail left by an interrupted writer is truncated before the next frame is appended. Every writer of a log file uses `WriteAheadLogSink`; the `.lock` file is cooperative. Appends trust the last frame's digest in $O(1)$; full chain verification runs on open and in `recover_batches()`. Each frame is chained with SHA-256 (detects accidental corruption) or, with `hmac_key`, HMAC-SHA256 (detects tampering by anyone without the key). Tail truncation is detected by anchoring `head()` outside the file and comparing it after opening.
+3. **Tamper-Evident $O(1)$ Write-Ahead Log (`WriteAheadLogSink`):** Persists frames formatted as `LSN|CRC32|CHAIN_HASH|JSON_PAYLOAD\n` with `SHA-256` / `HMAC-SHA256` hash chaining, `os.fsync()`, parent directory `fsync`, cross-platform file locking (`fcntl.flock` / `msvcrt.locking`), $O(1)$ EOF tail-seek for multi-writer LSN discovery, $O(1)$-RAM streaming startup recovery, Group Commit mode (`sync_mode="deferred"` + `flush_sync()`), and compaction into frames of at most `chunk_size` records (`compact(..., chunk_size=256)`; the snapshot is held in memory). On open, the WAL streams every frame verifying CRC32 and the hash chain. An incomplete last line (interrupted write) is truncated and fsynced together with its directory. Any complete invalid line stops the open with `WalIntegrityError` and leaves the file untouched for analysis. Frames have exactly four fields, `LSN|CRC32|CHAIN|JSON`; any other shape fails verification. Under the exclusive lock, an incomplete tail left by an interrupted writer is truncated before the next frame is appended. Every writer of a log file uses `WriteAheadLogSink`; the `.lock` file is cooperative. Before appending, the last frame is verified against its predecessor in $O(1)$; full chain verification runs on open and in `recover_batches()`. Frames are numbered contiguously from 1; a gap fails verification. Each frame is chained with SHA-256 (detects accidental corruption) or, with `hmac_key`, HMAC-SHA256 (detects tampering by anyone without the key). Tail truncation is detected by anchoring `head()` outside the file and comparing it after opening. `IdempotentActionLog` records `PREPARED` and `COMMITTED` per `action_id` in a WAL: an external effect runs at most once across restarts, and an action left `prepared` is reported instead of repeated.
 4. **Contiguous IPC-Synchronized Memory (`ZeroGCBuffer`):** Operates over pre-allocated `multiprocessing.shared_memory.SharedMemory` segments sliced into cached, typed `memoryview` buffers (`offset = (level * nodes_per_level + node) * stride`) with inter-process `ipc_lock()`. The state is shared across processes without copies and updated in place: `tracemalloc` measures 0 net bytes in the hot loop.
-5. **Allowlist Guardrails & `RLIMIT` Subprocess Sandbox (`sfa_ai`):** Isolates generative models (OpenAI Responses API with native `json_schema` Structured Outputs (`strict=False` for open tool arguments) or local Ollama/vLLM endpoints) inside *Jésed*, validates every tool call in *Guevurá* via strict allowlists (AST stdlib allowlists, interprocedural sequence/dataflow cycle detection, HOF recursion tracking, formatting widths and precisions of the `%` operator and f-string format specs bounded by `MAX_STRING_LITERAL_LEN`, SQL `SELECT`/`WITH` + function allowlist + from-clause table allowlist). `SqlReadOnlyGuard` is a lexical defense-in-depth filter: it compacts whitespace-separated qualified names (`schema . table` → `schema.table`), evaluates function allowlists and forbidden system catalogs over unquoted identifiers while preserving quoted keyword column names, tracks table positions and lexically scoped CTEs in `FROM`/`JOIN` clauses (including parenthesized joins, `FROM (WITH ...)` subqueries, and CTE join fan-out against `max_tables`), compares fully qualified names against `allowed_tables`, and rejects `TABLE`, `#` and `--` without trailing whitespace. Read-only enforcement belongs to the database: a `READ ONLY` role with `statement_timeout` on PostgreSQL/MySQL, or `sqlite3.Connection.set_authorizer` on SQLite, and executes approved Python code inside `SubprocessPythonSandbox` (`python -I -S`, `env={}`, restricted builtins and an allowlist import hook in a single isolated module namespace, `RLIMIT_CPU`, `RLIMIT_FSIZE=0` and one memory limit, `RLIMIT_AS` or `RLIMIT_DATA` where `AS` is unavailable). With `strict_rlimits=True` (default) any limit that cannot be applied stops execution with exit code 125; with `False` it runs and reports `SFA_RLIMIT_NOT_APPLIED` on stderr. Non-positive `cpu_seconds`, `max_memory_mb` or `timeout_seconds` raise `ValueError` at construction.
+5. **Allowlist Guardrails & `RLIMIT` Subprocess Sandbox (`sfa_ai`):** Isolates generative models (OpenAI Responses API with native `json_schema` Structured Outputs (`strict=False` for open tool arguments) or local Ollama/vLLM endpoints) inside *Jésed*, validates every tool call in *Guevurá* via strict allowlists (AST stdlib allowlists, interprocedural sequence/dataflow cycle detection, HOF recursion tracking, formatting widths and precisions of the `%` operator and f-string format specs bounded by `MAX_STRING_LITERAL_LEN`, SQL `SELECT`/`WITH` + function allowlist + from-clause table allowlist). `SqlReadOnlyGuard` is a lexical defense-in-depth filter: it compacts whitespace-separated qualified names (`schema . table` → `schema.table`), evaluates function allowlists and forbidden system catalogs over unquoted identifiers while preserving quoted keyword column names, tracks table positions and lexically scoped CTEs in `FROM`/`JOIN` clauses (including parenthesized joins, `FROM (WITH ...)` subqueries, and CTE join fan-out against `max_tables`), compares fully qualified names against `allowed_tables`, and rejects `TABLE`, `#` and `--` without trailing whitespace. Read-only enforcement belongs to the database: a `READ ONLY` role with `statement_timeout` on PostgreSQL/MySQL, or `sqlite3.Connection.set_authorizer` on SQLite, and executes approved Python code inside `SubprocessPythonSandbox` (`python -I -S`, `env={}`, restricted builtins and an allowlist import hook in a single isolated module namespace, `RLIMIT_CPU`, `RLIMIT_FSIZE=0` and one memory limit, `RLIMIT_AS` or `RLIMIT_DATA` where `AS` is unavailable). With `strict_rlimits=True` (default) any limit that cannot be applied stops execution with exit code 125; with `False` it runs and reports `SFA_RLIMIT_NOT_APPLIED` on stderr. Non-positive `cpu_seconds`, `max_memory_mb` or `timeout_seconds` raise `ValueError` at construction. The parent reads at most `max_output_bytes` (65,536) per stream; beyond that the child is killed and the result is `SANDBOX_OUTPUT_LIMIT_EXCEEDED`. `HarnessPolicyGate` enforces the `RunContract` outside the prompt at execution time: allowed tools, allowed sources, argument shape and the tool-call budget. Failures are structured (`ToolFailure`).
 
 ---
 
@@ -30,10 +30,10 @@ The codebase enforces an inward **Dependency Rule**: outer layers depend on inne
 
 | World (SFA Layer) | Package Path | Engineering Role & Purity | Classical Equivalent |
 | :--- | :--- | :--- | :--- |
-| **1. Atziluth** *(Archetype)* | `src/sfa/atziluth/` | Pure axioms, `SephirotNode` (`0..9`), `CANONICAL_ROTA_PAIRS` (11 edges / 22 arcs), and structural check `validate_topology_axioms()` (distinct edges, BFS connectivity). Zero mutable state, zero I/O. | Domain Entities / Pure Axioms |
-| **2. Briah** *(Creation)* | `src/sfa/briah/` | Typed contracts (`RotaPath`, `ShinReconciler`), `ValidationResult`, `DispatchOutcome`, and algebraic verifiers (`verify_rota_roundtrip`, `verify_rota_laws`). Imports only from Atziluth. | Use Cases / Schema Contracts |
-| **3. Yetzirah** *(Formation)* | `src/sfa/yetzirah/` | Write-ahead `SephiroticEngine` (sync & `async`), `DAAT_ABYSS_BUS` (`ContextVar`), ROTA-verified *Hod* history, and IPC-locked `ZeroGCBuffer`. | State Store / Application Engine |
-| **4. Assiah** *(Action)* | `src/sfa/assiah/` | Physical I/O adapters (`MaljutSink`) and `WriteAheadLogSink` (`CRC32`, `HMAC-SHA256` hash chain, Group Commit, chunked compaction). | Adapters / Infrastructure |
+| **1. Atziluth** *(Archetype)* | `src/sfa/atziluth/` | Pure axioms, `SephirotNode` (`0..9`), `CANONICAL_ROTA_PAIRS` (11 edges / 22 arcs), structural check `validate_topology_axioms()` (distinct edges, BFS connectivity), the loop and graph vocabulary (`LoopStatus`, `StructuredDefect`, `NodeStatus`) and `validate_flow_graph()`. Zero mutable state, zero I/O. | Domain Entities / Pure Axioms |
+| **2. Briah** *(Creation)* | `src/sfa/briah/` | Typed contracts (`RotaPath`, `ShinReconciler`), the sealed `RunContract`, `ValidationResult`, `DispatchOutcome`, `ArtifactEnvelope`, `ApprovalPackage`, `DecisionTraceRecord`, and algebraic verifiers (`verify_rota_roundtrip`, `verify_rota_laws`). Imports only from Atziluth. | Use Cases / Schema Contracts |
+| **3. Yetzirah** *(Formation)* | `src/sfa/yetzirah/` | Write-ahead `SephiroticEngine` (sync & `async`), `DAAT_ABYSS_BUS` (`ContextVar`), ROTA-verified *Hod* history, IPC-locked `ZeroGCBuffer`, and the work-graph runtime `SephiroticGraphRuntime`. | State Store / Application Engine |
+| **4. Assiah** *(Action)* | `src/sfa/assiah/` | Physical I/O adapters (`MaljutSink`), `WriteAheadLogSink` (`CRC32`, `HMAC-SHA256` hash chain, Group Commit, chunked compaction) and `IdempotentActionLog`. | Adapters / Infrastructure |
 
 ---
 
@@ -41,9 +41,11 @@ The codebase enforces an inward **Dependency Rule**: outer layers depend on inne
 
 The system defines **10 canonical node indices `0..9`** connected by **11 canonical pairs (11 undirected edges, 22 directed arcs)**. **Daát** (*The Abyss*) is not an eleventh node: it is an **ephemeral transversal context bus** (`contextvars.ContextVar`) initialized at the start of `SephiroticEngine.dispatch_outcome()`, used to pass thread/coroutine-isolated metadata and host the **Shin** reconciler during bounded error recovery, and automatically reset in a `finally` block.
 
-**Descending flow (*Or Yashar*).** Every dispatch walks the tree from 0 to 9: Keter (0) dispatches the intent, Jojma (1) ingests it and Bina (2) parses it, inside the Daat bus; Jesed (3) proposes the candidate and Guevura (4) validates it; Tiferet (5) prepares the ROTA-verified Hod snapshot, materializes and publishes the state; then Netsaj (6) runs the post-commit hook, Hod (7) records the previous state in the audit history, Yesod (8) projects the view and Maljut (9) delivers it.
+**The supernal triad is one unit.** Keter, Jojma and Bina act as one sealed unit: a single immutable `RunContract` carries the goal and budgets, the declared artifacts and the tool and source boundaries. It is sealed once, before the descent, and reaches Guevura through canonical pair 4 (Bina–Guevura); nothing below rewrites it.
 
-**Ascending flow (*Or Chozer*).** Returns travel back along canonical pairs: Guevura (4) returns its errors through Daat/Shin to Jesed (3) until the candidate is valid or the K budget ends; on `undo()` Hod (7) restores Tiferet (5) and re-projects Yesod (8). Maljut (9) closes the circle back to Keter (0) when `execute_with_observation()` feeds tool observations into the next intent, and compensation sinks undo the external effects of a plan. The topology documents this flow without constraining execution: the engine runs a fixed pipeline of optional stage hooks.
+**Descending flow (*Or Yashar*).** Every dispatch walks the tree from 0 to 9: Keter (0) dispatches the intent, Jojma (1) ingests it and Bina (2) parses it, inside the Daat bus; Jesed (3) proposes the candidate and Guevura (4) validates it; Tiferet (5) prepares the ROTA-verified Hod snapshot, materializes and publishes the state; then Netsaj (6) runs the post-commit hook, Hod (7) records the previous state in the audit history, Yesod (8) projects the view and Maljut (9) delivers it. Jesed receives, with the intent, the state Tiferet published in the previous cycle: it is the input of the cycle, not one of its channels.
+
+**Ascending flow (*Or Chozer*).** Returns travel back along canonical pairs: Guevura (4) returns its errors through Daat/Shin to Jesed (3) until the candidate is valid or the K budget ends; on `undo()` Hod (7) restores Tiferet (5) and re-projects Yesod (8). Maljut (9) closes the circle back to Keter (0) when `execute_with_observation()` feeds tool observations into the next intent, and compensation sinks undo the external effects of a plan. Whatever returns from below re-enters from the top: observations as data inside the next intent, graph invalidations as work orders for a declared ancestor. The topology documents this flow without constraining execution: the engine runs a fixed pipeline of optional stage hooks.
 
 ```text
 [LAYER 1: INVARIANTS CORE - ATZILUTH]
@@ -93,6 +95,58 @@ The system defines **10 canonical node indices `0..9`** connected by **11 canoni
 
 ---
 
+## Work Graphs, Bounded Loops & Harness
+
+Long-running work is expressed as a contract, a loop and a graph, each in its own layer:
+
+- **Contract (Briah).** `RunContract` is the supernal triad as data: goal and budgets (Keter), declared artifacts (Jojma), tool and source boundaries (Bina). `contract_hash()` identifies it in every artifact, approval package and trace record. `CompositeGuevuraGuard.from_contract()` and `SwarmOrchestrator.from_contract()` derive the guard and the retry budget from it.
+- **Loop (Yetzirah).** `DispatchOutcome` reports `loop_status`, the structured `defects`, the `defect_history` fingerprints and the `attempts` used.
+- **Graph (Yetzirah).** `SephiroticGraphRuntime` runs a validated work graph in waves: a node runs when all its dependencies are valid, independent nodes run in parallel, and every node writes one versioned artifact with its lineage. A verifier can invalidate a declared ancestor: only that node and its transitive dependents are re-run, sibling branches keep their artifacts, and rewinds are bounded by `max_graph_rewinds`.
+- **Approval (Yesod).** `ApprovalPackage` is Yesod's projection of a graph: the final artifact, its exact version lineage, non-blocking limitations and the checks passed. It is refused when any artifact depends on a superseded version.
+- **Trace.** Every graph decision emits a `DecisionTraceRecord` (contract hash, input artifacts, proposed and executed operation, verdict, defects, controller decision and responsible layer), serializable as JSONL.
+- **Harness (`sfa_ai`).** `HarnessPolicyGate` executes tool calls under the contract, `HarnessRunState` keeps a run outside the transcript (phase, artifact references, unresolved defects, budgets) and `HarnessRunStateRota` checkpoints it through Hod. Tool observations return to Keter inside a single-line JSON envelope marked as untrusted data.
+
+```python
+from sfa import GraphNode, NodeResult, RunContract, SephiroticGraphRuntime, StructuredDefect
+
+contract = RunContract(
+    task_id="brief",
+    allowed_tools=frozenset({"read_corpus"}),
+    allowed_sources=frozenset({"corpus"}),
+    max_attempts=3,
+    max_tool_calls=4,
+    require_human_approval=True,
+)
+
+
+def discover(contract, inputs, feedback):
+    # Work orders from a verifier arrive as structured defects.
+    return NodeResult(payload=("src-1",) if feedback else ("src-1", "src-stale"))
+
+
+def verify(contract, inputs, feedback):
+    if "src-stale" in inputs["discover"].payload:
+        stale = StructuredDefect("STALE_SOURCE", "discover:src-stale", "drop src-stale")
+        return NodeResult(defects=(stale,), invalidate=("discover",))
+    return NodeResult(payload="verified", checks=("fresh-sources",))
+
+
+runtime = SephiroticGraphRuntime(
+    contract,
+    [
+        GraphNode("discover", discover),
+        GraphNode("challenge", lambda contract, inputs, feedback: NodeResult(payload=("counter-1",))),
+        GraphNode("verify", verify, depends_on=("discover", "challenge"), may_invalidate=("discover",)),
+    ],
+)
+result = runtime.run()
+assert result.status == "accepted" and result.rewinds == 1
+assert dict(result.executions) == {"discover": 2, "challenge": 1, "verify": 2}
+package = result.package  # ApprovalPackage: artifact, lineage, limitations, checks passed
+```
+
+---
+
 ## Quick Start: Agentic Swarm with Allowlist Guardrails & `RLIMIT` Sandbox
 
 ```python
@@ -137,9 +191,10 @@ SFA enforces **defense-in-depth** across every execution boundary and defines ex
 
 | Architectural Boundary | Standard Core Contract (Zero-Dependency Stdlib) | Enterprise Production Adapter |
 | :--- | :--- | :--- |
-| **Execution Sandbox (`Maljút` / Python)** | `SubprocessPythonSandbox` (`python -I -S`, `env={}`, restricted builtins + allowlist import hook in a single isolated module namespace, `RLIMIT_CPU`, `RLIMIT_FSIZE=0`, `RLIMIT_AS` or `RLIMIT_DATA`; `strict_rlimits=True` by default exits 125 when a limit cannot be applied). Network and filesystem-read isolation come from the deployment layer | Firecracker microVMs, gVisor (`runsc`), or Wasmtime |
-| **Database Boundary (`Maljút` / SQL)** | Required: dedicated `READ ONLY` DB role + `statement_timeout` (or `sqlite3.Connection.set_authorizer` on SQLite). Defense in depth: `SqlReadOnlyGuard` (`SELECT`/`WITH` allowlist, unquoted function & catalog allowlist/denylist, dot-compacted from-clause state machine with fully qualified table allowlist, join cap) | AST SQL parser (`sqlglot`) per dialect |
-| **Tamper-Evident Persistence (`WriteAheadLogSink`)** | $O(1)$ tail-seek `LSN\|CRC32\|SHA256_CHAIN\|JSON` + `HMAC-SHA256` + external anchoring of `head()` + Group Commit + chunked compaction | PostgreSQL / SQLite WAL mode / EventStoreDB for multi-node consensus |
+| **Execution Sandbox (`Maljút` / Python)** | `SubprocessPythonSandbox` (`python -I -S`, `env={}`, restricted builtins + allowlist import hook in a single isolated module namespace, `RLIMIT_CPU`, `RLIMIT_FSIZE=0`, `RLIMIT_AS` or `RLIMIT_DATA`; `strict_rlimits=True` by default exits 125 when a limit cannot be applied; output bounded by `max_output_bytes` per stream). With `isolate_network=True` the child runs in its own user and network namespaces (`os.unshare`, Linux); if they cannot be created it exits with 125. Filesystem-read isolation comes from the deployment layer | Firecracker microVMs, gVisor (`runsc`), or Wasmtime |
+| **Tool Boundary (Harness / `Guevurá` → `Maljút`)** | `HarnessPolicyGate` enforces the `RunContract` outside the prompt at execution time: allowed tools, allowed sources, argument shape and the tool-call budget; failures are structured (`ToolFailure`). Tool observations travel as untrusted data in a single-line JSON envelope | Policy engine (OPA) and per-tool credentials scoped by the platform |
+| **Database Boundary (`Maljút` / SQL)** | Required: dedicated `READ ONLY` DB role + `statement_timeout` (or `sqlite3.Connection.set_authorizer` on SQLite). Defense in depth: `SqlReadOnlyGuard` (`SELECT`/`WITH` allowlist, unquoted function & catalog allowlist/denylist, dot-compacted from-clause state machine with fully qualified table allowlist, join cap). The table-allowlist bypass vectors are verified against SQLite 3, PostgreSQL 16 and MySQL 8.0 | AST SQL parser (`sqlglot`) per dialect |
+| **Tamper-Evident Persistence (`WriteAheadLogSink`)** | $O(1)$ tail-seek `LSN\|CRC32\|SHA256_CHAIN\|JSON` + `HMAC-SHA256` + external anchoring of `head()` + Group Commit + chunked compaction; `IdempotentActionLog` for at-most-once external effects | PostgreSQL / SQLite WAL mode / EventStoreDB for multi-node consensus |
 | **Concurrency & Async (`Yetzirah`)** | Write-ahead commit (`before_commit` → `external_materialize` → publish; readers only observe materialized states), `dispatch_async()`, `rollback_plan(plan_id)` serialized with in-flight commits, retracting the plan from the state and from Hod history | Temporal / Ray actor runtime for distributed horizontal sharding |
 | **Shared Memory IPC (`ZeroGCBuffer`)** | Contiguous `[levels][nodes_per_level]` `SharedMemory` with `create=True/False`, bounded slice cache, and `ipc_lock()` (`flock` / `msvcrt`). Consumer processes attach without registering the segment in their `resource_tracker`; the segment lifecycle (unlink) belongs to the creator | POSIX shared memory with lock-free C/Rust atomics for ultra-low-latency HFT |
 
@@ -164,25 +219,28 @@ Running `python benchmarks/bench_zero_gc.py` across a **3-level topology (30 Sep
 ```text
 sephirotic_flow_architecture/
 ├── benchmarks/
-│   └── bench_zero_gc.py                  # Latency and memory benchmark: Zero-GC vs. Heap
+│   ├── bench_zero_gc.py                  # Latency and memory benchmark: Zero-GC vs. Heap
+│   └── eval_workflows.py                 # Deterministic workflow scenarios and their metrics
 ├── docs/
 │   ├── audits/                           # Dated audit reports and reproducible probes
+│   ├── plans/                            # Point-by-point implementation plans and their probes
 │   └── paper/
-│       └── SFA_English_Whitepaper_v1.1.0.docx  # Complete formal technical specification
+│       └── SFA_English_Whitepaper_v1.2.0.docx  # Complete formal technical specification
 ├── examples/
 │   ├── ex01_sudoku_kabbalistico/         # Rule engine, Shin reconciliation, and ROTA Undo/Redo
 │   ├── ex02_ai_swarm_demo/               # Unsafe SQL/AST blocking and Shin convergence
-│   ├── ex03_zero_gc_game_loop/           # Fixed-step 60 Hz loop with 0 bytes allocated on heap
+│   ├── ex03_zero_gc_game_loop/           # Fixed-step 60 Hz loop with 0 bytes on heap, and cross-process sharing with `ipc_lock()`
 │   ├── ex04_wal_resilient_ledger/        # Double-entry ledger with fsync Write-Ahead Log
 │   ├── ex05_gpt61_sol_reconciliation/    # Multi-scenario suite (mock & --live GPT-6.1 Sol)
-│   └── ex06_hybrid_ledger_ai_pipeline/   # Hybrid AI Agent + double-entry accounting + WAL
+│   ├── ex06_hybrid_ledger_ai_pipeline/   # Hybrid AI Agent + double-entry accounting + WAL
+│   └── ex07_research_graph_pipeline/     # Sealed contract + work graph + selective invalidation + idempotent publication
 ├── src/
 │   ├── sfa/                              # Core architecture organized across the 4 Worlds
 │   │   ├── atziluth/                     # Layer 1: Axioms, 0..9 nodes, 11 canonical pairs, structural check
 │   │   ├── briah/                        # Layer 2: ROTA protocols, Shin, algebraic law verifiers
-│   │   ├── yetzirah/                     # Layer 3: Write-ahead SephiroticEngine, Daát Bus, ZeroGCBuffer
-│   │   └── assiah/                       # Layer 4: MaljutSink & HMAC-chained WriteAheadLogSink
-│   └── sfa_ai/                           # Agentic extension (adapters, guardrails, sandbox, reconciler)
+│   │   ├── yetzirah/                     # Layer 3: Write-ahead SephiroticEngine, Daát Bus, ZeroGCBuffer, work-graph runtime
+│   │   └── assiah/                       # Layer 4: MaljutSink, HMAC-chained WriteAheadLogSink, IdempotentActionLog
+│   └── sfa_ai/                           # Agentic extension (adapters, guardrails, harness, sandbox, reconciler)
 ├── tests/                                # Full test & red-team audit suite
 ├── CITATION.cff                          # Academic citation metadata
 ├── claude.md                             # Architectural guide & invariants for LLM assistants
@@ -195,7 +253,7 @@ sephirotic_flow_architecture/
 
 ## Executable Examples and Local Verification
 
-The `fcntl` code paths are verified on Linux with Python 3.12 and 3.14. The `msvcrt` branches for Windows ship without test coverage; the WAL writes in binary mode and the suite emulates Windows newline translation (`tests/test_audit_2026_11_25.py::test_p05_wal_survives_windows_newline_translation`).
+The `fcntl` code paths are verified on Linux with Python 3.12 and 3.14. `SubprocessPythonSandbox` requires POSIX and refuses to be built elsewhere. The `msvcrt` branches of the WAL and `ZeroGCBuffer` ship without test coverage; the WAL writes in binary mode and the suite emulates Windows newline translation (`tests/test_audit_2026_11_25.py::test_p05_wal_survives_windows_newline_translation`).
 
 ```bash
 python3 -m venv .venv
@@ -205,16 +263,20 @@ pip install -e ".[dev]"
 # 1. Strict static type checking, lint and full test suite
 mypy src tests examples benchmarks && ruff check . && pytest -v
 
-# 2. Deterministic execution of all 6 reference examples
+# 2. Deterministic execution of the reference examples
 python examples/ex01_sudoku_kabbalistico/main.py
 python examples/ex02_ai_swarm_demo/main.py
 python examples/ex03_zero_gc_game_loop/main.py
 python examples/ex04_wal_resilient_ledger/main.py
 python examples/ex05_gpt61_sol_reconciliation/main.py
 python examples/ex06_hybrid_ledger_ai_pipeline/main.py
+python examples/ex07_research_graph_pipeline/main.py
 
 # 3. Zero-GC memory and throughput benchmark
 python benchmarks/bench_zero_gc.py
+
+# 4. Deterministic workflow scenarios (contract + loop + graph) and their metrics
+python benchmarks/eval_workflows.py
 ```
 
 ---
@@ -227,7 +289,7 @@ python benchmarks/bench_zero_gc.py
   title       = {Sephirotic Flow Architecture (SFA): Zero-Dependency Deterministic State & Symbolic AI Guardrail Pattern},
   institution = {Independent Systems Architecture Research},
   year        = {2026},
-  version     = {1.1.0},
+  version     = {1.2.0},
   url         = {https://github.com/ealcober/sephirotic_flow_architecture}
 }
 ```

@@ -1,10 +1,19 @@
 from __future__ import annotations
 
+import os
+import selectors
 import subprocess
 import sys
+import tempfile
+import time
 from dataclasses import dataclass
+from typing import Final
 from sfa_ai.guardrails import AstCodeSafetyGuard
 from sfa_ai.models import AgentPlan, ToolCall
+
+
+# Los limites del sandbox son RLIMIT, y el modulo `resource` solo existe en POSIX.
+_POSIX: Final = os.name == "posix"
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,7 +32,14 @@ class SubprocessPythonSandbox:
         max_memory_mb: int = 128,
         cpu_seconds: int = 2,
         strict_rlimits: bool = True,
+        max_output_bytes: int = 65_536,
+        isolate_network: bool = False,
     ) -> None:
+        if not _POSIX:
+            # Falla en cerrado: sin RLIMIT no hay sandbox que ofrecer.
+            raise NotImplementedError(
+                "SubprocessPythonSandbox requiere POSIX: sus limites usan el modulo resource."
+            )
         # Un limite no positivo no acota nada (en 3.12 setrlimit acepta un CPU negativo sin error).
         if cpu_seconds < 1 or max_memory_mb < 1 or timeout_seconds <= 0:
             raise ValueError("cpu_seconds y max_memory_mb deben ser >= 1 y timeout_seconds > 0.")
@@ -32,6 +48,10 @@ class SubprocessPythonSandbox:
         self._max_memory_mb = max_memory_mb
         self._cpu_seconds = cpu_seconds
         self._strict_rlimits = strict_rlimits
+        if max_output_bytes < 1:
+            raise ValueError("max_output_bytes debe ser mayor que cero.")
+        self._max_output_bytes = max_output_bytes
+        self._isolate_network = isolate_network
 
     def execute_code(self, code: str) -> SandboxExecutionResult:
         probe = AgentPlan(goal="sandbox", steps=(ToolCall("python_exec", {"code": code}),))
@@ -40,9 +60,18 @@ class SubprocessPythonSandbox:
             return SandboxExecutionResult(False, "", "; ".join(violations), -1)
         mods = sorted(self._guard._module_attrs.keys())
         bnames = sorted(self._guard._allowed_builtins)
+        # Con isolate_network, el hijo entra en sus propios espacios de nombres de usuario y de
+        # red antes de fijar los limites; si el host no lo permite, falla en cerrado (125).
+        isolate = (
+            "import os\n"
+            "try: os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNET)\n"
+            "except (AttributeError, OSError):\n"
+            "    sys.stderr.write('SFA_NETWORK_NOT_ISOLATED\\n'); sys.exit(125)\n"
+        ) if self._isolate_network else ""
         runner = (
             "import builtins, resource, sys\n"
-            f"mem = {self._max_memory_mb} * 1024 * 1024\n"
+            + isolate
+            + f"mem = {self._max_memory_mb} * 1024 * 1024\n"
             f"strict = {self._strict_rlimits!r}\n"
             "errs = []\n"
             f"for k, v in (('RLIMIT_CPU', ({self._cpu_seconds}, {self._cpu_seconds})), ('RLIMIT_FSIZE', (0, 0))):\n"
@@ -65,8 +94,53 @@ class SubprocessPythonSandbox:
             "sb['__import__'] = si\n"
             "exec(compile(sys.stdin.read(), '<sfa>', 'exec'), {'__builtins__': sb})\n"
         )
-        try:
-            proc = subprocess.run([sys.executable, "-I", "-S", "-c", runner], input=code, capture_output=True, text=True, timeout=self._timeout, env={})
-        except subprocess.TimeoutExpired:
-            return SandboxExecutionResult(False, "", "SANDBOX_TIMEOUT_EXPIRED", -2)
-        return SandboxExecutionResult(proc.returncode == 0, proc.stdout.strip(), proc.stderr.strip(), proc.returncode)
+        # El codigo entra por un fichero temporal (leer no lo limita RLIMIT_FSIZE): nadie escribe
+        # en un pipe y no puede haber bloqueo por un stdin lleno.
+        with tempfile.TemporaryFile() as stdin_file:
+            stdin_file.write(code.encode("utf-8"))
+            stdin_file.seek(0)
+            proc = subprocess.Popen(
+                [sys.executable, "-I", "-S", "-c", runner],
+                stdin=stdin_file, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={},
+            )
+        assert proc.stdout is not None and proc.stderr is not None
+        stdout_fd, stderr_fd = proc.stdout.fileno(), proc.stderr.fileno()
+        out: dict[int, bytearray] = {stdout_fd: bytearray(), stderr_fd: bytearray()}
+        deadline = time.monotonic() + self._timeout
+        failure = ""
+        with selectors.DefaultSelector() as sel:
+            sel.register(proc.stdout, selectors.EVENT_READ)
+            sel.register(proc.stderr, selectors.EVENT_READ)
+            while sel.get_map() and not failure:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    failure = "SANDBOX_TIMEOUT_EXPIRED"
+                    break
+                for key, _ in sel.select(remaining):
+                    data = os.read(key.fd, 65_536)
+                    if not data:
+                        sel.unregister(key.fileobj)
+                        continue
+                    out[key.fd] += data
+                    # El padre no tiene RLIMIT: nunca retiene mas de la cota por flujo.
+                    if len(out[key.fd]) > self._max_output_bytes:
+                        del out[key.fd][self._max_output_bytes:]
+                        failure = "SANDBOX_OUTPUT_LIMIT_EXCEEDED"
+                        break
+        if not failure:
+            try:
+                proc.wait(timeout=max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                failure = "SANDBOX_TIMEOUT_EXPIRED"
+        if failure:
+            proc.kill()
+            proc.wait()
+        proc.stdout.close()
+        proc.stderr.close()
+        stdout = out[stdout_fd].decode("utf-8", errors="replace").strip()
+        stderr = out[stderr_fd].decode("utf-8", errors="replace").strip()
+        if failure == "SANDBOX_TIMEOUT_EXPIRED":
+            return SandboxExecutionResult(False, "", failure, -2)
+        if failure:
+            return SandboxExecutionResult(False, stdout, failure, -3)
+        return SandboxExecutionResult(proc.returncode == 0, stdout, stderr, proc.returncode)

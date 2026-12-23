@@ -5,7 +5,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
-from sfa.briah.contracts import ValidationResult
+from sfa.briah.contracts import RunContract, ValidationResult
 from sfa_ai.models import AgentPlan, AgentState
 
 
@@ -1182,6 +1182,13 @@ class CompositeGuevuraGuard:
     """Evaluador compuesto de invariantes para el nodo Guevura (4)."""
     def __init__(self, rules: tuple[PlanRule, ...]) -> None:
         self._rules = rules
+
+    @classmethod
+    def from_contract(
+        cls, contract: RunContract, extra_rules: tuple[PlanRule, ...] = ()
+    ) -> CompositeGuevuraGuard:
+        """Bina -> Guevura (par canonico 4): las fronteras del contrato son la primera regla."""
+        return cls(rules=(ToolAllowlistGuard(contract.allowed_tools), *extra_rules))
 
     def validate(self, candidate: AgentState, current: AgentState) -> ValidationResult:
         plan = candidate.pending_plan

@@ -11,7 +11,7 @@ import threading
 import zlib
 from collections.abc import Iterator, Sequence
 from pathlib import Path
-from typing import Generic, Literal, Protocol, TypeVar
+from typing import Callable, Generic, Literal, Protocol, TypeVar
 
 if sys.platform == "win32":  # pragma: no cover
     import msvcrt
@@ -147,7 +147,8 @@ class WriteAheadLogSink:
         size = self._path.stat().st_size
         if size == 0:
             return 0, GENESIS_HASH
-        # Lee hacia atras por bloques de 4 KB hasta tener la ultima linea completa entera.
+        # Lee hacia atras por bloques de 4 KB hasta tener enteras las dos ultimas lineas
+        # completas (o el principio del fichero).
         with self._path.open("rb") as fh:
             pos = size
             buf = b""
@@ -157,7 +158,7 @@ class WriteAheadLogSink:
                 fh.seek(pos)
                 buf = fh.read(read_len) + buf
                 last_nl = buf.rfind(b"\n")
-                if last_nl != -1 and (pos == 0 or buf.rfind(b"\n", 0, last_nl) != -1):
+                if last_nl != -1 and (pos == 0 or buf.count(b"\n", 0, last_nl) >= 2):
                     break
         last_nl = buf.rfind(b"\n")
         complete_end = 0 if last_nl == -1 else pos + last_nl + 1
@@ -167,8 +168,15 @@ class WriteAheadLogSink:
             _truncate_durably(self._path, complete_end)
         if complete_end == 0:
             return 0, GENESIS_HASH
-        last_line = buf[buf.rfind(b"\n", 0, last_nl) + 1 : last_nl + 1]
-        parsed = self._parse_frame(last_line, expected_prev_hash=None)
+        lines = buf[:last_nl].split(b"\n")
+        if len(lines) == 1:
+            prev_hash = GENESIS_HASH
+        else:
+            prev_parts = lines[-2].split(b"|", 3)
+            prev_hash = prev_parts[2].decode("ascii", "replace") if len(prev_parts) == 4 else ""
+        # La ultima trama se verifica contra el hash de la penultima antes de encadenar encima:
+        # con hmac_key, quien no tenga la clave no puede fabricar una cola valida.
+        parsed = self._parse_frame(lines[-1] + b"\n", expected_prev_hash=prev_hash)
         if parsed is not None:
             return parsed[0], parsed[1]
         count, _, tail_hash, _ = self._scan_locked(collect=False)
@@ -192,7 +200,8 @@ class WriteAheadLogSink:
                 if not raw_line.endswith(b"\n"):
                     break
                 parsed = self._parse_frame(raw_line, expected_prev_hash=prev_hash)
-                if parsed is None:
+                # Los LSN son contiguos desde 1: un hueco es una trama invalida.
+                if parsed is None or parsed[0] != count + 1:
                     raise WalIntegrityError(
                         f"Invalid WAL frame #{count + 1} at byte {valid_offset} in "
                         f"{self._path}; file left untouched."
@@ -307,3 +316,63 @@ class WriteAheadLogSink:
         for batch in self.recover_batches():
             records.extend(batch)
         return records
+
+
+ActionState = Literal["absent", "prepared", "committed"]
+
+
+def derive_action_id(run_id: str, node_id: str, artifact_version: int, tool_call_index: int) -> str:
+    """Identificador determinista de un efecto externo: la misma accion da el mismo id tras una caida."""
+    canonical = json.dumps([run_id, node_id, artifact_version, tool_call_index])
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+class IdempotentActionLog:
+    """Registro en WAL de efectos externos de Maljut: cada `action_id` se ejecuta como mucho una vez.
+
+    Escribe `PREPARED` antes del efecto y `COMMITTED` despues. Una accion que queda `prepared`
+    (el proceso cayo, o el efecto lanzo) esta en duda: no se repite, y `resolve` la cierra.
+    """
+
+    # ponytail: un proceso por registro; el estado en memoria se reconstruye al abrir. Varios
+    # procesos sobre el mismo log exigirian releer el WAL antes de cada execute().
+    def __init__(self, wal: WriteAheadLogSink) -> None:
+        self._wal = wal
+        self._states: dict[str, ActionState] = {}
+        for record in wal.recover_records():
+            self._apply(record)
+
+    def _apply(self, record: str) -> None:
+        entry = json.loads(record)
+        action_id, phase = str(entry["action"]), str(entry["phase"])
+        if phase == "PREPARED":
+            self._states[action_id] = "prepared"
+        elif phase == "COMMITTED":
+            self._states[action_id] = "committed"
+        elif phase == "ABORTED":
+            self._states.pop(action_id, None)
+        else:
+            raise WalIntegrityError(f"Fase de accion desconocida en {record!r}.")
+
+    def _record(self, action_id: str, phase: str) -> None:
+        record = json.dumps({"action": action_id, "phase": phase}, sort_keys=True)
+        self._wal.materialize(record)
+        self._apply(record)
+
+    def state(self, action_id: str) -> ActionState:
+        return self._states.get(action_id, "absent")
+
+    def execute(self, action_id: str, effect: Callable[[str], None]) -> bool:
+        """Ejecuta `effect(action_id)` si la accion no consta. Devuelve True solo si lo ejecuto ahora."""
+        if self.state(action_id) != "absent":
+            return False
+        self._record(action_id, "PREPARED")
+        effect(action_id)
+        self._record(action_id, "COMMITTED")
+        return True
+
+    def resolve(self, action_id: str, committed: bool) -> None:
+        """Cierra una accion en duda: la da por hecha, o la devuelve a `absent` para reintentarla."""
+        if self.state(action_id) != "prepared":
+            raise ValueError(f"La accion {action_id} no esta en duda: {self.state(action_id)}.")
+        self._record(action_id, "COMMITTED" if committed else "ABORTED")

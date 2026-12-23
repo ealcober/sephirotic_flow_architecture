@@ -5,8 +5,10 @@ import threading
 from dataclasses import replace
 from typing import Callable
 from sfa.assiah.sinks import MaljutSink
+from sfa.briah.contracts import RunContract
 from sfa.yetzirah.engine import SephiroticEngine, get_daat_context
-from sfa_ai.guardrails import CompositeGuevuraGuard
+from sfa_ai.guardrails import CompositeGuevuraGuard, PlanRule
+from sfa_ai.harness import render_untrusted_observations
 from sfa_ai.models import AgentPlan, AgentState, LLMPlanner, ToolCall
 
 MAX_APPROVED_HISTORY = 256
@@ -94,6 +96,7 @@ class SwarmOrchestrator:
         maljut_sink: MaljutSink[AgentPlan] | None = None,
         compensate_sink: MaljutSink[AgentPlan] | None = None,
         max_reflection_steps: int = 3,
+        stall_patience: int | None = None,
     ) -> None:
         self._planner = planner
         self._maljut = maljut_sink
@@ -108,6 +111,26 @@ class SwarmOrchestrator:
             on_commit=_record_approved_plan,
             on_undo=self._compensate_on_undo,
             merge_on_conflict=_merge_concurrent_agent_state,
+            stall_patience=stall_patience,
+        )
+
+    @classmethod
+    def from_contract(
+        cls,
+        contract: RunContract,
+        planner: LLMPlanner,
+        extra_rules: tuple[PlanRule, ...] = (),
+        maljut_sink: MaljutSink[AgentPlan] | None = None,
+        compensate_sink: MaljutSink[AgentPlan] | None = None,
+    ) -> SwarmOrchestrator:
+        """El contrato gobierna el enjambre: sus herramientas en Guevura y su presupuesto en el bucle."""
+        return cls(
+            planner=planner,
+            guard=CompositeGuevuraGuard.from_contract(contract, extra_rules),
+            maljut_sink=maljut_sink,
+            compensate_sink=compensate_sink,
+            max_reflection_steps=contract.max_attempts,
+            stall_patience=1,
         )
 
     def _compensate_on_undo(self, _previous_state: AgentState) -> None:
@@ -145,9 +168,13 @@ class SwarmOrchestrator:
         if self._maljut is not None and committed_state.pending_plan is not None:
             try:
                 self._maljut.materialize(committed_state.pending_plan)
-            except BaseException:
+            except BaseException as exc:
                 if self._compensate is not None:
-                    self._compensate.materialize(committed_state.pending_plan)
+                    try:
+                        self._compensate.materialize(committed_state.pending_plan)
+                    except Exception as comp:
+                        # El error que se propaga es el de Maljut; el de la compensacion va en una nota.
+                        exc.add_note(f"compensation failed: {comp!r}")
                 raise
 
     def execute_goal(self, goal: str, daat_context: dict[str, object] | None = None) -> bool:
@@ -179,10 +206,11 @@ class SwarmOrchestrator:
         """
         observations: list[str] = []
         for turn in range(1, max_observation_turns + 1):
+            # Maljut -> Keter: las observaciones vuelven como datos en un sobre JSON de una linea.
             turn_goal = (
                 goal
                 if not observations
-                else f"{goal}\nOBSERVACIONES_PREVIAS:\n" + "\n".join(observations)
+                else f"{goal}\n{render_untrusted_observations(observations)}"
             )
             outcome = self._engine.dispatch_outcome(
                 turn_goal,
