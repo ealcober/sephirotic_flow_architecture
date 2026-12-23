@@ -2,7 +2,7 @@
 
 - **Fecha:** 2026-12-23
 - **Origen:** decisión del titular al cerrar el [plan 02](02-arreglos-y-pendientes-del-plan-01.md): lo que aquel dejó como defecto con fecha, como afirmación sin verificar o como mejora pasa a este plan.
-- **Estado del documento:** ampliado punto a punto con `/challenge-ampliar` (2026-12-23). Los nueve puntos están en `AMPLIADO`; no queda ningún bloqueo (§6). La evidencia del esqueleto se verificó contra el código sobre `71d78ea` (etiqueta `v1.2.0`).
+- **Estado del documento:** ampliado con `/challenge-ampliar` e implementado con `/challenge-implementar` (2026-12-23). Los nueve puntos están en `IMPLEMENTADO`; no queda ningún bloqueo (§6). El informe de implementación es el §8. La evidencia del esqueleto se verificó contra el código sobre `71d78ea` (etiqueta `v1.2.0`).
 - **Evidencia medida:** las sondas de [`03-sondas/`](03-sondas/) son de solo lectura y miden `94b5881`, que tiene el mismo código que la etiqueta: [`sonda_local.py`](03-sondas/sonda_local.py) trabaja sobre copias exportadas y [`sonda_tabla_mayusculas.py`](03-sondas/sonda_tabla_mayusculas.py) sobre PostgreSQL 16.16 y MySQL 8.0.46 reales. Cada una lleva su predicción escrita en la cabecera. Describen el estado anterior a la implementación.
 - **Reglas:** las del proyecto (`claude.md`, sección 1) y el invariante rector: Kéter, Jojmá y Biná actúan como una sola unidad y el flujo conserva la dirección del Tzimtzum.
 
@@ -37,7 +37,7 @@
      imprime `0`, `License-Expression: MIT` y `License-File: LICENSE`.
   5. **Documentación.** README y `claude.md` no nombran `setuptools` ni el formato de la licencia en el empaquetado (`grep -n setuptools README.md claude.md`: 0 líneas): no cambian. `CITATION.cff:9` ya dice `license: MIT`.
   - **Cierre.** Verificado contra `pyproject.toml:2` y `:11` y con la sonda (tres construcciones y dos entornos nuevos). No se cayó ninguna afirmación del esqueleto. Queda abierta la medición de Windows, del titular, tras implementar.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P2. El test de los comandos del README escribe en el repositorio
 - **Evidencia:** `tests/test_readme_commands.py` lanza cada comando con `cwd` en la raíz. `ex04` y `ex06` escriben en `data/ledger.wal` y `data/ai_ledger.wal` ([ex04 main.py:159](../../examples/ex04_wal_resilient_ledger/main.py#L159), [ex06 main.py:206](../../examples/ex06_hybrid_ledger_ai_pipeline/main.py#L206)), y cada ejecución añade registros al mismo fichero. `data/` está en `.gitignore`. Medido el 2026-12-23: los dos ficheros pesan 11 568 y 18 810 bytes tras las corridas de esta fecha.
@@ -48,7 +48,7 @@
 - **Ampliación:**
   1. **Challenge.** Medido sobre una copia exportada ([`sonda_local.out`](03-sondas/sonda_local.out), sección P2): los 10 comandos del README terminan con código 0 y los únicos ficheros nuevos son `data/ledger.wal`, `data/ai_ledger.wal` y sus `.lock`. En la segunda pasada crecen (226 → 452 y 368 → 736 bytes), y `ex04` imprime «2 asientos» la primera vez y «4 asientos» la segunda: lo que el README enseña depende de cuántas veces se haya ejecutado.
 
-     La causa está en los ejemplos, no en el test: `Path("data/…")` es relativa al directorio desde el que se lanza, así que quien sigue el README acumula una carpeta `data/` allí donde esté. Ejecutar el test en una copia dejaría ese comportamiento intacto. `ex07` y `ex08` ya ejecutan su demostración sobre `tempfile.TemporaryDirectory()` ([ex07 main.py:202-203](../../examples/ex07_research_graph_pipeline/main.py#L202-L203), [ex08 main.py:95-96](../../examples/ex08_harness_tool_gate/main.py#L95-L96)): `ex04` y `ex06` harán lo mismo. Ninguno de los dos usa el log de una corrida anterior: `ex04` rehidrata dentro de la misma ejecución ([ex04 main.py:148](../../examples/ex04_wal_resilient_ledger/main.py#L148)).
+     La causa está en los ejemplos, no en el test: `Path("data/…")` es relativa al directorio desde el que se lanza, así que quien sigue el README acumula una carpeta `data/` allí donde esté. Ejecutar el test en una copia dejaría ese comportamiento intacto. `ex07` y `ex08` ya ejecutan su demostración sobre `tempfile.TemporaryDirectory()` ([ex07 main.py:188-189](../../examples/ex07_research_graph_pipeline/main.py#L188-L189), [ex08 main.py:95-96](../../examples/ex08_harness_tool_gate/main.py#L95-L96)): `ex04` y `ex06` harán lo mismo. Ninguno de los dos usa el log de una corrida anterior: `ex04` rehidrata dentro de la misma ejecución ([ex04 main.py:148](../../examples/ex04_wal_resilient_ledger/main.py#L148)).
   2. **Verificación.** El patrón ya corre en Windows: los 8 ejemplos terminan con `exit=0` en [`gate-win11-py312.out`](02-sondas/gate-win11-py312.out) y [`gate-win11-py314.out`](02-sondas/gate-win11-py314.out), `ex07` y `ex08` incluidos. `tests/test_examples.py` llama a `run_demo` y a `run_hybrid_pipeline` con `tmp_path`: no cambia. La carpeta `data/` que ya existe en un árbol de trabajo se queda como está, y `.gitignore:10` se conserva para esos árboles. Sin bloqueos.
   3. **Implementación.**
      - [ex04 main.py:158-159](../../examples/ex04_wal_resilient_ledger/main.py#L158-L159): `import tempfile` y `with tempfile.TemporaryDirectory() as tmp: run_demo(Path(tmp) / "ledger.wal")`.
@@ -56,7 +56,7 @@
   4. **Tests.** Cambia `tests/test_readme_commands.py::test_readme_command_runs_as_written`: antes y después de cada comando tomará una instantánea del repositorio (`os.walk` desde `ROOT`, ruta relativa → tamaño, sin entrar en `.git`, `.venv`, `__pycache__`, `.pytest_cache`, `.mypy_cache` ni `.ruff_cache`) y exigirá que sean iguales. El subproceso llevará `PYTHONDONTWRITEBYTECODE=1`. La instantánea incluye lo que git ignora, y no depende de git: funciona también en una copia exportada. **Aceptación:** `pytest tests/test_readme_commands.py -q` pasa dos veces seguidas y `ls -l data/` muestra los mismos tamaños antes y después (hoy, 11 568 y 18 810 bytes).
   5. **Documentación.** README y `claude.md` no nombran `data/` (`grep -n "data/" README.md claude.md`: 0 líneas): no cambian.
   - **Cierre.** Verificado contra `ex04 main.py:159`, `ex06 main.py:206` y la sonda (dos pasadas de los 10 comandos). Se resolvió la decisión que el esqueleto dejaba al challenge: se corrigen los ejemplos. No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 ### 1.2 Afirmaciones sin verificar que necesitan una medición
 
@@ -100,7 +100,7 @@
      - **Aceptación:** `pytest tests/test_plan_03.py tests/test_plan_02.py -k "p3_ or p16"` pasa, y `sonda_tabla_mayusculas.py`, repetida sobre los motores reales, termina con `hoy 0` en la línea de vectores que un motor lee y el guard acepta. `sonda_sql_motores.py` sigue dando 0.
   5. **Documentación.** En README (fila «Database Boundary», [README.md:184](../../README.md#L184)) y en `claude.md` ([claude.md:21](../../claude.md#L21)), la frase «a quoted table name is compared exactly against `allowed_tables`» pasa a: «table names are compared verbatim against `allowed_tables`: a quoted name must match exactly, and an unquoted name is accepted only in lowercase, the spelling that names the same table whether the engine folds case (PostgreSQL), ignores it (SQLite) or preserves it (MySQL on Linux)».
   - **Cierre.** Verificado contra `guardrails.py:915` y `:1195`, con dos motores reales y SQLite. La afirmación sin verificar del §5 queda medida y confirmada. No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P4. Los valores `xhigh` y `max` de `reasoning_effort` se retiraron sin medirlos
 - **Evidencia:** el plan 02 (P10) los retiró del tipo porque no había clave para medirlos. `docs/plans/02-sondas/sonda_reasoning_effort.py` hace cuatro llamadas reales y pequeñas: un control con `medium`, una por cada valor en duda y un control negativo con un valor inventado.
@@ -115,7 +115,7 @@
   4. **Tests.** Nuevo `tests/test_plan_03.py::test_p4_accepted_efforts_reach_the_payload`, con un caso para `xhigh` y otro para `max`: `build_gpt61_sol_planner(reasoning_effort=<valor>, api_key="sk-test").build_request_payload(...)` devuelve un cuerpo con `{"reasoning": {"effort": <valor>}}`, como hace `tests/test_ai_adapters.py:19-25` con `high`. **Aceptación:** `pytest tests/test_plan_03.py -k p4_` pasa y `mypy src tests` no da errores con esos valores escritos como literales.
   5. **Documentación.** En `claude.md` ([claude.md:20](../../claude.md#L20)), la frase «`reasoning_effort` accepts `low`, `medium` and `high`» pasa a «`reasoning_effort` accepts `low`, `medium`, `high`, `xhigh` and `max`».
   - **Cierre.** Verificado contra `adapters.py:50`, `:133` y `:290` y con cuatro llamadas reales a la API. La medición cierra lo que el plan 02 dejó sin verificar: la API acepta los dos valores. No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 ### 1.3 Mejoras
 
@@ -141,9 +141,9 @@ No son defectos: el sistema hace lo que su documentación dice.
            return ToolFailure("INVALID_ARGUMENTS", f"faltan {sorted(missing)}, sobran {sorted(extra)}.", True)
        ```
   4. **Tests.** Nuevo `tests/test_plan_03.py::test_p5_optional_argument_is_accepted_and_unknown_is_rejected`: con `required_args={"query"}` y `optional_args={"limit"}`, la llamada con `query` sola y la llamada con `query` y `limit` llegan al `handler` con sus argumentos; con `query` y `offset` devuelve `INVALID_ARGUMENTS` con `sobran ['offset']`; con `limit` sola, `faltan ['query']`. Los tests `p06` del plan 01 no cambian. Arnés de reversiones: la mutación `P6-args` ([reversiones.py:68](01-sondas/reversiones.py#L68)) se pone al día con la línea `if missing or extra:`, y se añade una que ignora `optional_args`. **Aceptación:** `pytest tests/test_plan_03.py tests/test_plan_01.py -k "p5_ or p06"` pasa.
-  5. **Documentación.** En `claude.md` ([claude.md:22](../../claude.md#L22)) y en README ([README.md:23](../../README.md#L23)), «argument shape» pasa a «argument shape (required and declared optional arguments)».
+  5. **Documentación.** En `claude.md` ([claude.md:22](../../claude.md#L22)) y en README, en sus dos apariciones ([README.md:23](../../README.md#L23) y [README.md:183](../../README.md#L183)), «argument shape» pasa a «argument shape (required and declared optional arguments)».
   - **Cierre.** Verificado contra `harness.py:34-41` y `:69-76` y con la sonda. No se cayó ninguna afirmación. No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P6. `IdempotentActionLog` no se puede compactar
 - **Evidencia:** `WriteAheadLogSink` tiene `compact` ([sinks.py:283](../../src/sfa/assiah/sinks.py#L283)); `IdempotentActionLog` ([sinks.py:342](../../src/sfa/assiah/sinks.py#L342)) no lo usa: cada acción deja dos registros para siempre y el registro se relee entero al abrir.
@@ -177,7 +177,7 @@ No son defectos: el sistema hace lo que su documentación dice.
      - **Aceptación:** `pytest tests/test_plan_03.py -k p6_` pasa.
   5. **Documentación.** En README ([README.md:21](../../README.md#L21)) y en `claude.md` ([claude.md:17](../../claude.md#L17)), tras la frase de `IdempotentActionLog`: «`compact()` rewrites the log with one record per recorded action (committed or in doubt); re-anchor `head()` after compacting.»
   - **Cierre.** Verificado contra `sinks.py:283` y `:342-401` y con la sonda. La mejora medida (9,4 veces) es mayor que el factor 2 que sugiere el esqueleto. No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P7. La aprobación humana solo la hace cumplir el ejemplo
 - **Evidencia:** la librería copia `require_human_approval` al paquete ([graph.py:329](../../src/sfa/yetzirah/graph.py#L329)) y quien la aplica es `ex07.publish` ([ex07 main.py:172](../../examples/ex07_research_graph_pipeline/main.py#L172)). La documentación lo dice así.
@@ -198,7 +198,7 @@ No son defectos: el sistema hace lo que su documentación dice.
 
      **Decisión del titular (2026-12-23):** se adopta el diseño recomendado: `Approval` con aprobador, fecha y hash del contenido, puerta en `IdempotentActionLog.execute_package` y constancia en el WAL. Sin bloqueos.
   3. **Implementación.**
-     - `src/sfa/briah/contracts.py`: la clase `Approval`, congelada y con `slots`, exportada en `__all__` y en `sfa/__init__.py`.
+     - `src/sfa/briah/contracts.py`: la clase `Approval`, congelada y con `slots`, exportada en `sfa/__init__.py` (`contracts.py` no tiene `__all__`).
      - `src/sfa/assiah/sinks.py`:
        - `package_action_id(package)`: la fórmula que P9 deja en `ex07`, movida a la librería y exportada.
        - `IdempotentActionLog` guarda `_approvals: dict[str, Approval]`. `_apply` la rellena cuando el registro trae la clave `approval` y la retira con `ABORTED`. `_record` acepta una aprobación opcional y la escribe como `"approval": {"approver": …, "approved_at": …, "content_hash": …}`.
@@ -208,15 +208,15 @@ No son defectos: el sistema hace lo que su documentación dice.
      - `benchmarks/eval_workflows.py` (líneas 18 y 82-91): usa `package_action_id` y `execute_package`.
   4. **Tests.**
      - Cambian `tests/test_examples.py:157` y `:169-171`: usan `package_action_id` y `execute_package`; el caso sin aprobación sigue esperando `PermissionError`.
-     - Nuevos, en `tests/test_plan_03.py`: `test_p7_package_requiring_approval_is_refused_without_one`, `test_p7_approval_for_other_content_is_refused`, `test_p7_approval_is_recorded_and_survives_reopen_and_compact` y `test_p7_package_without_requirement_runs_without_approval`.
+     - Nuevos, en `tests/test_plan_03.py`: `test_p7_package_requiring_approval_is_refused_without_one`, `test_p7_approval_for_other_content_is_refused`, `test_p7_approval_is_recorded_and_survives_reopen_and_compact`, `test_p7_aborted_action_forgets_its_approval_and_bad_approval_is_an_integrity_error` y `test_p7_package_without_requirement_runs_without_approval`.
      - Arnés de reversiones: la mutación `02-P20` ([reversiones.py:125](01-sondas/reversiones.py#L125)) pasa a apuntar a la condición de `execute_package`.
      - **Aceptación:** `pytest tests/test_plan_03.py tests/test_examples.py -k "p7_ or ex07"` pasa y `python -m benchmarks.eval_workflows` termina con código 0.
   5. **Documentación.**
      - [README.md:37](../../README.md#L37): «*Example:* `ex07`, which publishes through `IdempotentActionLog.execute_package()`. *Yours:* who approves and how the approval is obtained.»
      - [README.md:93](../../README.md#L93), última frase: «`requires_human_approval` travels in the package and `IdempotentActionLog.execute_package()` enforces it: the effect runs only with an `Approval` that names the artifact's content hash, and the approval is recorded with the action in the WAL.»
-     - `claude.md` ([claude.md:17](../../claude.md#L17)): la misma frase, tras la de `derive_action_id()`. `Approval` se añade a la lista de contratos de Briah en README ([README.md:58](../../README.md#L58)) y en `claude.md` (línea 15).
+     - `claude.md` ([claude.md:17](../../claude.md#L17)): la misma frase, tras la de `derive_action_id()`. `Approval` se añade a la lista de contratos de Briah en README ([README.md:58](../../README.md#L58)). En `claude.md`, la frase de `requires_human_approval` está en la línea 15 y la de `derive_action_id()` en la 17: las dos se ponen al día.
   - **Cierre.** Verificado contra `graph.py:329`, `ex07 main.py:157-174`, `test_architecture.py:27-30` y `sinks.py:358-373`. Con la decisión del titular no queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P8. `redo()` no vuelve a ejecutar el efecto externo de un despacho
 - **Evidencia:** `redo()` llama a `before_commit` y no a `external_materialize` ([engine.py:643-651](../../src/sfa/yetzirah/engine.py#L643-L651)), que es un argumento de cada despacho y no un *hook* del motor. La consecuencia para quien combina `undo()` con compensación y después `redo()` no está medida.
@@ -247,13 +247,13 @@ No son defectos: el sistema hace lo que su documentación dice.
      - **Aceptación:** `pytest tests/test_plan_03.py tests/test_architecture.py -k "p8_ or redo"` pasa.
   5. **Documentación.** En README ([README.md:19](../../README.md#L19)) y en `claude.md` ([claude.md:10](../../claude.md#L10)), tras la frase que describe qué pasa cuando `external_materialize` lanza: «`redo()` runs Phase 1 again: `before_commit` and the `external_materialize` passed to `redo()`. A dispatch's own `external_materialize` is not stored; pass the effect to `redo()` when the undone dispatch carried one.»
   - **Cierre.** Verificado contra `engine.py:643-659` y `reconciler.py:260-262` y con la sonda. Queda determinado lo que el esqueleto dejaba «por determinar»: camino abierto de sesgo optimista. No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 ### 1.4 Hallazgos de la ampliación
 
 #### P9. El identificador de publicación de `ex07` no incluye el contenido del artefacto
 - **Evidencia:** `publication_id` deriva el identificador del hash del contrato, el nombre del artefacto y su versión ([ex07 main.py:157-159](../../examples/ex07_research_graph_pipeline/main.py#L157-L159)). Medido ([`sonda_local.out`](03-sondas/sonda_local.out), sección P9): dos corridas con el mismo contrato y un corpus distinto producen artefactos con distinto `content_hash`, la misma versión (1) y **el mismo** `publication_id`. Apareció al ampliar P7.
-- **Daño:** camino abierto. La demostración usa un log temporal nuevo en cada ejecución ([ex07 main.py:202-203](../../examples/ex07_research_graph_pipeline/main.py#L202-L203)). Quien copie el ejemplo sobre un log persistente no publicará la segunda corrida, y `publish` le devolverá `False`, que es la respuesta de «ya estaba publicado».
+- **Daño:** camino abierto. La demostración usa un log temporal nuevo en cada ejecución ([ex07 main.py:188-189](../../examples/ex07_research_graph_pipeline/main.py#L188-L189)). Quien copie el ejemplo sobre un log persistente no publicará la segunda corrida, y `publish` le devolverá `False`, que es la respuesta de «ya estaba publicado».
 - **Sesgo:** optimista: se da por publicado un contenido que nunca salió.
 - **Falsación:** que dos paquetes con el mismo contrato y contenido distinto reciban identificadores distintos, y el mismo paquete, el mismo.
 - **Remedio (ejemplo):** incluir el `content_hash` del artefacto en el identificador.
@@ -264,7 +264,7 @@ No son defectos: el sistema hace lo que su documentación dice.
   4. **Tests.** Nuevo `tests/test_examples.py::test_ex07_publication_id_depends_on_content`: dos corridas de `build_pipeline` con el corpus de la demostración dan el mismo identificador, y una con otro corpus da uno distinto. Arnés de reversiones: una mutación que devuelve la fórmula anterior. **Aceptación:** `pytest tests/test_examples.py -k ex07` pasa y `python -m benchmarks.eval_workflows` termina con código 0.
   5. **Documentación.** README y `claude.md` no describen `publication_id` (`grep -n publication_id README.md claude.md`: 0 líneas): no cambian.
   - **Cierre.** Verificado contra `ex07 main.py:157-159` y con la sonda. No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 ---
 
@@ -330,3 +330,53 @@ Ninguno. Los dos que dejó la ampliación se resolvieron el 2026-12-23: P4 con l
 - **Al preparar la sonda del P2:** se daban por 9 los comandos de verificación del README. Son 10 (`sonda_local.out`, sección P2); el test exige «al menos 9».
 - **P4, plan 02:** retiró `xhigh` y `max` del tipo por no poder medirlos. Medido con la clave del titular: la API los acepta, y rechaza un valor inventado. *Lección:* retirar lo no medido fue lo correcto mientras no había dato; un control negativo es lo que convierte «no dio error» en una medición.
 - **Sonda del P9, primera versión:** dio «contenido distinto: False» porque modificaba un campo que `Source` no tiene. Corregida antes de usar el dato. *Lección:* una sonda que no cambia lo que dice cambiar confirma cualquier cosa; se comprueba primero que la entrada es distinta.
+
+---
+
+## 8. Informe de implementación (2026-12-23)
+
+Implementado sobre `8972fa0`, en el orden del §4. Línea base: mypy sin errores en 52 ficheros, ruff limpio, `300 passed, 1 skipped`. Al cerrar: mypy sin errores en 53 ficheros, ruff limpio y **`315 passed, 1 skipped`** en Python 3.14 y en 3.12.
+
+| Punto | Qué hace ahora | Cifra medida | Test que lo fija |
+| :-- | :-- | :-- | :-- |
+| P1 | `pyproject.toml` declara `license = "MIT"` con `setuptools>=77.0`. El control de publicación construye el paquete en modo `--release` | La construcción no emite `SetuptoolsDeprecationWarning` ni ningún `DeprecationWarning`; METADATA lleva `License-Expression: MIT` y `License-File: LICENSE` | Comprobación «el paquete se construye sin avisos de obsolescencia» de `control_publicacion.py` |
+| P3 | El guard SQL compara `allowed_tables` literal y acepta un nombre sin comillas solo en minúsculas | En PostgreSQL 16.16 y MySQL 8.0.46: 0 vectores que un motor lee y el guard acepta ([`sonda_tabla_mayusculas_tras_p3.out`](03-sondas/sonda_tabla_mayusculas_tras_p3.out)); [`sonda_sql_motores.out`](03-sondas/sonda_sql_motores.out) es idéntica a la del plan 02 | `test_p3_*` (2) y `test_p16_quoted_table_with_other_case_is_rejected` |
+| P8 | `redo(external_materialize=…)` ejecuta el efecto en la fase 1, antes de publicar | Dentro del efecto, `engine.state` es el anterior; si lanza, el estado no se publica | `test_p8_*` (3) |
+| P9 | El identificador de publicación incluye el `content_hash` del artefacto | Mismo contrato y versión con contenido distinto: identificadores distintos | `test_ex07_publication_id_depends_on_content` |
+| P2 | `ex04` y `ex06` ejecutan su demostración en un directorio temporal | `data/` conserva sus tamaños (13 384 y 21 762 bytes) tras dos pasadas del test y tras el gate completo en las dos versiones de Python | `test_readme_command_runs_as_written`, que compara el árbol antes y después de cada comando |
+| P5 | `ToolSpec.optional_args`: los obligatorios tienen que estar y no entra nada sin declarar | Las llamadas rechazadas no llegan al `handler` ni gastan presupuesto | `test_p5_optional_argument_is_accepted_and_unknown_is_rejected` |
+| P6 | `IdempotentActionLog.compact()` deja un registro por acción que consta | 9 registros → 4 en el test; la sonda de la ampliación midió 847,0 ms → 89,9 ms al abrir 20 000 acciones | `test_p6_*` (2) |
+| P7 | `Approval` (Briah), `IdempotentActionLog.execute_package()`, `approval_of()` y `package_action_id()` (Assiah). `ex07` y el benchmark publican por la puerta de la librería | La aprobación ya consta en el WAL cuando corre el efecto, y sobrevive a reabrir y a compactar | `test_p7_*` (5) y `test_ex07_publication_requires_approval` |
+| P4 | `reasoning_effort` admite `xhigh` y `max` | Los dos valores llegan al cuerpo de la petición; la API los aceptó en la sonda del titular | `test_p4_accepted_efforts_reach_the_payload` y mypy |
+
+**Ficheros tocados.**
+
+- Código: `pyproject.toml` (P1); `src/sfa_ai/guardrails.py` (P3); `src/sfa/yetzirah/engine.py` (P8); `src/sfa_ai/harness.py` (P5); `src/sfa/assiah/sinks.py` (P6, P7); `src/sfa/briah/contracts.py` y `src/sfa/__init__.py` (P7); `src/sfa_ai/adapters.py` (P4).
+- Ejemplos y benchmark: `ex04` y `ex06` (P2); `ex07` (P9, P7); `benchmarks/eval_workflows.py` (P7).
+- Tests: `tests/test_plan_03.py` (nuevo, 14 tests); `tests/test_plan_02.py` (P3); `tests/test_examples.py` (P9, P7); `tests/test_readme_commands.py` (P2).
+- Documentación: `README.md` y `claude.md` (P3, P8, P5, P6, P7; P4 solo en `claude.md`).
+- Sondas y arnés: `control_publicacion.py` (P1); `reversiones.py` (12 mutaciones nuevas y 3 puestas al día); salidas nuevas en [`03-sondas/`](03-sondas/).
+
+**Comentarios que el cambio dejaba en falso y se reescribieron.**
+
+- `guardrails.py`: «Un nombre entrecomillado distingue mayusculas: se compara tal cual» pasa a describir la comparación literal y la regla de las minúsculas (P3).
+- `tests/test_plan_02.py:83`: «sin comillas, el motor lo pliega» pasa a «Sin comillas y con mayusculas: PostgreSQL la plegaria y MySQL en Linux leeria otra tabla» (P3).
+- `harness.py`: el docstring de `ToolSpec` pasa de «argumentos exactos» a «argumentos declarados, obligatorios y opcionales» (P5).
+- `ex07 main.py`: el comentario de la publicación nombra `execute_package` (P7).
+
+**Arnés de reversiones.** Sobre una copia exportada del índice: 119 mutaciones, 0 sin detectar ([`reversiones.out`](03-sondas/reversiones.out)). P1 no tiene mutación porque su guarda es el control de publicación; P4 tampoco, porque es un tipo y lo guarda mypy.
+
+**Precisiones hechas al plan durante la implementación.**
+
+- P5: la frase «argument shape» aparece dos veces en el README (líneas 23 y 183), no una. Se pusieron al día las dos.
+- P7: `contracts.py` no tiene `__all__`; `Approval` se exporta en `sfa/__init__.py`. Se añadió un quinto test (acción abortada y aprobación inválida en el log).
+- P2: el tamaño de `data/` que cita la aceptación era el del momento de la ampliación; la carpeta siguió creciendo hasta que se aplicó el punto. La aceptación se comprobó con los tamaños de ese momento.
+- P1: la comprobación nueva del control falla sobre `8972fa0`, que aún tenía la licencia en forma de tabla. Es el resultado esperado y muestra que la comprobación detecta el aviso.
+
+**Citas de línea.** Las citas de línea de los apartados de ampliación describen el código anterior a la implementación (`8972fa0`); las de `ex07 main.py` del bloque `__main__` se pusieron al día porque el fichero se acortó.
+
+**Queda abierto.**
+
+- El gate de Windows sobre el commit de implementación (P1 y P2), del titular: salida en `docs/plans/03-sondas/gate-win11.out`.
+- Las afirmaciones del §5.
+- El plan se cierra con `/challenge-revision`.

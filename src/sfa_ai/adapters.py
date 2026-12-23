@@ -47,7 +47,7 @@ class LLMConfig:
     model: str = "gpt-6.1-sol"
     base_url: str = "https://api.openai.com/v1"
     api_mode: Literal["responses", "chat_completions"] = "responses"
-    reasoning_effort: Literal["low", "medium", "high"] = "medium"
+    reasoning_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
     api_key_env: str = "OPENAI_API_KEY"
     api_key: str | None = None
     timeout_seconds: float = 30.0
@@ -287,7 +287,7 @@ class OpenAICompatiblePlanner:
 
 
 def build_gpt61_sol_planner(
-    reasoning_effort: Literal["low", "medium", "high"] = "medium",
+    reasoning_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium",
     api_key: str | None = None,
     http_post: HttpPostFn | None = None,
 ) -> OpenAICompatiblePlanner:

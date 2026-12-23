@@ -1,0 +1,23 @@
+PostgreSQL: PostgreSQL 16.16 | MySQL: 8.0.46-0ubuntu0.24.04.6
+vector                   PostgreSQL         MySQL              guard
+TABLE en CTE             lee                lee (PRED no)      bloquea
+join entre parentesis    lee                lee                bloquea
+STRAIGHT_JOIN            no                 lee                bloquea
+comentario #             no                 lee                bloquea
+otro esquema             lee                lee                bloquea
+-- sin espacio           no                 lee                bloquea
+tabla entre parentesis   no                 lee                bloquea
+coma tras ON             lee                lee                bloquea
+ONLY                     lee                no                 bloquea
+escape Unicode           lee                no                 bloquea
+backticks                no                 lee                bloquea
+alias reservado "where"  lee                no (PRED lee)      bloquea
+alias reservado "order"  lee                no (PRED lee)      bloquea
+alias reservado `where`  no                 lee                bloquea
+CTE mayusculas entre comillas lee                no                 bloquea
+CTE mayusculas con acentos no                 lee                bloquea
+CTE mayusculas sin comillas no                 lee                bloquea
+control permitido        no                 no                 ACEPTA
+
+celdas que no coinciden con la prediccion: 3 | vectores que un motor lee y el guard acepta: 0
+servidores parados y datos borrados | python 3.14.5

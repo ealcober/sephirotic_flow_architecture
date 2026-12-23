@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -156,4 +157,5 @@ def run_demo(log_path: Path) -> tuple[LedgerState, YesodView]:
 
 
 if __name__ == "__main__":
-    run_demo(Path("data/ledger.wal"))
+    with tempfile.TemporaryDirectory() as tmp:
+        run_demo(Path(tmp) / "ledger.wal")

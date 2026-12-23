@@ -65,7 +65,7 @@ M: list[tuple[str, str, str, str, list[str]]] = [
     ("P3-leak", "src/sfa/yetzirah/engine.py", '                        daat.pop("shin_defects", None)\n', "                        pass\n", ["tests/test_plan_01.py", "-k", "p03"]),
     ("P3-patience", "src/sfa/yetzirah/engine.py", "        if stall_patience is not None and stall_patience < 1:\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p03"]),
     ("P6-allowed", "src/sfa_ai/harness.py", "        if call.tool_name not in self._contract.allowed_tools:\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p06"]),
-    ("P6-args", "src/sfa_ai/harness.py", "        if given != expected:\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p06"]),
+    ("P6-args", "src/sfa_ai/harness.py", "        if missing or extra:\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p06"]),
     ("P6-error", "src/sfa_ai/harness.py", '            return ToolFailure("TOOL_ERROR", repr(exc), True)\n', "            raise\n", ["tests/test_plan_01.py", "-k", "p06"]),
     ("P6-count", "src/sfa_ai/harness.py", "            self._used += 1\n", "            pass\n", ["tests/test_plan_01.py", "-k", "p06"]),
     ("P6-blocking", "src/sfa_ai/harness.py", "is_blocking=not self.recoverable", "is_blocking=False", ["tests/test_plan_01.py", "-k", "p06 or p18"]),
@@ -107,7 +107,7 @@ M: list[tuple[str, str, str, str, list[str]]] = [
     # --- plan 02
     ("02-P16-quoted", "src/sfa_ai/guardrails.py", '            keyword = "" if quoted else low\n', "            keyword = low\n", ["tests/test_plan_02.py", "-k", "p16"]),
     ("02-P16-join", "src/sfa_ai/guardrails.py", "keyword in cls.JOIN_WORDS", 'keyword.endswith("join")', ["tests/test_plan_02.py", "-k", "p16"]),
-    ("02-P16-case", "src/sfa_ai/guardrails.py", "known = table if self.QUOTED_MARK in tbl else table.lower()", "known = table.lower()", ["tests/test_plan_02.py", "-k", "p16"]),
+    ("02-P16-case", "src/sfa_ai/guardrails.py", "                    elif table not in self._allowed_tables:\n", "                    elif table.lower() not in self._allowed_tables:\n", ["tests/test_plan_02.py", "-k", "p16"]),
     ("02-P16-control", "src/sfa_ai/guardrails.py", '        if cls.QUOTED_MARK in raw_query:\n            return None, None, "FORBIDDEN_CONTROL_CHARACTER"\n', "", ["tests/test_plan_02.py", "-k", "p16"]),
     ("02-P15-final", "src/sfa_ai/reconciler.py", "            if not failed and len(plan.steps) == 1", "            if len(plan.steps) == 1", ["tests/test_plan_02.py", "-k", "p15"]),
     ("02-P15-stop", "src/sfa_ai/reconciler.py", "                    if not obs.recoverable:\n", "                    if False:\n", ["tests/test_plan_02.py", "-k", "p15"]),
@@ -122,7 +122,7 @@ M: list[tuple[str, str, str, str, list[str]]] = [
     ("02-P18-canonical", "src/sfa/yetzirah/graph.py", "hashlib.sha256(_canonical(result.payload).encode", "hashlib.sha256(repr(result.payload).encode", ["tests/test_plan_02.py", "-k", "p18"]),
     ("02-P5", "src/sfa_ai/sandbox.py", "sys.stderr.write('SFA_NETWORK_NOT_ISOLATED\\\\n'); sys.exit(125)", "sys.stderr.write('SFA_NETWORK_NOT_ISOLATED\\\\n')", ["tests/test_plan_02.py", "-k", "p05"]),
     ("02-P6", "src/sfa/assiah/sinks.py", "        except (ValueError, KeyError, TypeError) as exc:\n", "        except ZeroDivisionError as exc:\n", ["tests/test_plan_02.py", "-k", "p06"]),
-    ("02-P20", "examples/ex07_research_graph_pipeline/main.py", "    if package.requires_human_approval and not approved_by:\n", "    if False:\n", ["tests/test_examples.py", "-k", "ex07_publication"]),
+    ("02-P20", "src/sfa/assiah/sinks.py", "        if package.requires_human_approval and approval is None:\n", "        if False:\n", ["tests/test_examples.py", "-k", "ex07_publication"]),
     ("02-P3", "src/sfa/yetzirah/engine.py", "(lock_dir or Path(tempfile.gettempdir()))", "Path(tempfile.gettempdir())", ["tests/test_plan_02.py", "-k", "p03"]),
     ("02-P13", "docs/diagrams/01-tree-names-and-layers.svg", 'data-pair="11"', 'data-pair="12"', ["tests/test_diagrams.py"]),
     ("02-P19", "README.md", "*Example:* `ex01`.", "*Example:* `ex99`.", ["tests/test_readme_commands.py", "-k", "examples_exist"]),
@@ -131,6 +131,19 @@ M: list[tuple[str, str, str, str, list[str]]] = [
     ("02-P16-dot", "src/sfa_ai/guardrails.py", 'r"^[A-Za-z_][A-Za-z0-9_]*$", unquoted', 'r"^[A-Za-z_][A-Za-z0-9_.]*$", unquoted', ["tests/test_plan_02.py", "-k", "p16"]),
     ("02-P3-missing", "src/sfa/yetzirah/engine.py", "        if lock_dir is not None and not lock_dir.is_dir():\n", "        if False:\n", ["tests/test_plan_02.py", "-k", "p03"]),
     ("02-P18-cyclic", "src/sfa/yetzirah/graph.py", "        except (TypeError, RecursionError) as exc:", "        except TypeError as exc:", ["tests/test_plan_02.py", "-k", "p18"]),
+    # --- plan 03 (P1 no tiene test en la suite: lo guarda el control de publicacion; P4 es un tipo: lo guarda mypy)
+    ("03-P3-lowercase", "src/sfa_ai/guardrails.py", "                    if not lowercase:\n", "                    if False:\n", ["tests/test_plan_03.py", "-k", "p3_"]),
+    ("03-P3-verbatim", "src/sfa_ai/guardrails.py", "            frozenset(allowed_tables)\n", "            frozenset(t.lower() for t in allowed_tables)\n", ["tests/test_plan_03.py", "-k", "p3_"]),
+    ("03-P8", "src/sfa/yetzirah/engine.py", "            if external_materialize is not None:\n                external_materialize(next_state)\n", "", ["tests/test_plan_03.py", "-k", "p8_"]),
+    ("03-P9", "src/sfa/assiah/sinks.py", 'f"{package.contract_hash}:{package.artifact.content_hash}"', "package.contract_hash", ["tests/test_examples.py", "-k", "ex07_publication_id"]),
+    ("03-P2", "examples/ex04_wal_resilient_ledger/main.py", '        run_demo(Path(tmp) / "ledger.wal")\n', '        run_demo(Path("data/ledger.wal"))\n', ["tests/test_readme_commands.py"]),
+    ("03-P5", "src/sfa_ai/harness.py", "given - required - spec.optional_args", "given - required", ["tests/test_plan_03.py", "-k", "p5_"]),
+    ("03-P6", "src/sfa/assiah/sinks.py", '"COMMITTED" if state == "committed" else "PREPARED"', '"PREPARED"', ["tests/test_plan_03.py", "-k", "p6_"]),
+    ("03-P7-mismatch", "src/sfa/assiah/sinks.py", "        if approval is not None and approval.content_hash != package.artifact.content_hash:\n", "        if False:\n", ["tests/test_plan_03.py", "-k", "p7_"]),
+    ("03-P7-record", "src/sfa/assiah/sinks.py", '            self._record(action_id, "PREPARED", approval)\n', '            self._record(action_id, "PREPARED")\n', ["tests/test_plan_03.py", "-k", "p7_"]),
+    ("03-P7-compact", "src/sfa/assiah/sinks.py", '"PREPARED", self._approvals.get(action_id))', '"PREPARED", None)', ["tests/test_plan_03.py", "-k", "p7_"]),
+    ("03-P7-aborted", "src/sfa/assiah/sinks.py", "            self._approvals.pop(action_id, None)\n", "            pass\n", ["tests/test_plan_03.py", "-k", "p7_"]),
+    ("03-P7-approver", "src/sfa/briah/contracts.py", "        if not self.approver:\n", "        if False:\n", ["tests/test_plan_03.py", "-k", "p7_"]),
 ]
 
 bad = 0

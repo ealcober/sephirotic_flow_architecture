@@ -640,7 +640,7 @@ class SephiroticEngine(Generic[S, I]):
                 )
                 return True
 
-    def redo(self) -> bool:
+    def redo(self, external_materialize: Callable[[S], None] | None = None) -> bool:
         with self._io_lock:
             with self._lock:
                 if not self._redo_history:
@@ -649,6 +649,9 @@ class SephiroticEngine(Generic[S, I]):
                 hod_snapshot = self._encode_snapshot(self._tiferet_state)
             if self._before_commit is not None:
                 self._before_commit(next_state)
+            # Fase 1, como en un despacho: el efecto externo de este redo corre antes de publicar.
+            if external_materialize is not None:
+                external_materialize(next_state)
             with self._lock:
                 if not self._redo_history:
                     return False

@@ -80,7 +80,8 @@ def test_p16_quoted_allowed_table_is_accepted() -> None:
 
 def test_p16_quoted_table_with_other_case_is_rejected() -> None:
     assert _sql_errors('SELECT id FROM "Users"') == ["STEP[0] FORBIDDEN_SQL_TABLE: 'Users'"]
-    assert _sql_errors("SELECT id FROM Users") == []  # sin comillas, el motor lo pliega
+    # Sin comillas y con mayusculas: PostgreSQL la plegaria y MySQL en Linux leeria otra tabla.
+    assert _sql_errors("SELECT id FROM Users") == ["STEP[0] FORBIDDEN_SQL_TABLE: 'Users' (unquoted names must be lowercase)"]
     assert _sql_errors("SELECT id FROM users\x00") == ["STEP[0] FORBIDDEN_CONTROL_CHARACTER"]
 
 

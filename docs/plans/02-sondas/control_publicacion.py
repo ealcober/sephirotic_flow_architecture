@@ -3,6 +3,7 @@
     python docs/plans/02-sondas/control_publicacion.py               # estado final: arbol limpio y origin al dia
     python docs/plans/02-sondas/control_publicacion.py --pre-commit  # sin las comprobaciones de estado de git
     python docs/plans/02-sondas/control_publicacion.py --release     # ademas, la etiqueta v<version> en HEAD
+                                                                     # y la construccion del paquete (necesita red)
 
 Termina con codigo 0 solo si todas las comprobaciones pasan. La busqueda de secretos es por
 patrones: descarta lo evidente, no garantiza la ausencia de secretos.
@@ -12,6 +13,7 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -97,6 +99,18 @@ if MODE == "--release":
     tag = f"v{v}"
     tagged = subprocess.run(["git", "rev-list", "-n", "1", tag], cwd=ROOT, capture_output=True, text=True)
     check(f"etiqueta {tag} en HEAD", tagged.returncode == 0 and tagged.stdout.strip() == git("rev-parse", "HEAD").strip())
+    # El gate no construye el paquete: un aviso de obsolescencia de la construccion solo se ve aqui.
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = subprocess.run(["git", "archive", "HEAD"], cwd=ROOT, capture_output=True, check=True).stdout
+        subprocess.run(["tar", "-x", "-C", tmp], input=archive, check=True)
+        build = subprocess.run(
+            [sys.executable, "-m", "pip", "wheel", tmp, "--no-deps", "-w", str(Path(tmp) / "out"), "-v"],
+            capture_output=True, text=True,
+        )
+    check(
+        "el paquete se construye sin avisos de obsolescencia",
+        build.returncode == 0 and "DeprecationWarning" not in build.stdout + build.stderr,
+    )
 
 print(f"\ncomprobaciones fallidas: {len(failures)}")
 sys.exit(1 if failures else 0)

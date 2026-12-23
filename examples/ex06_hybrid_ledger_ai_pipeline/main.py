@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -203,4 +204,5 @@ if __name__ == "__main__":
         selected_mode = "openai"
     elif "--ollama" in sys.argv or os.environ.get("SFA_LLM_MODE") == "ollama":
         selected_mode = "ollama"
-    run_hybrid_pipeline(Path("data/ai_ledger.wal"), mode=selected_mode)
+    with tempfile.TemporaryDirectory() as tmp:
+        run_hybrid_pipeline(Path(tmp) / "ai_ledger.wal", mode=selected_mode)

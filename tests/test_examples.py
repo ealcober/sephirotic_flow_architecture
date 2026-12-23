@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,8 @@ from examples.ex01_sudoku_kabbalistico import main as sudoku
 from examples.ex02_ai_swarm_demo import main as swarm_demo
 from examples.ex03_zero_gc_game_loop import main as game_loop
 from examples.ex04_wal_resilient_ledger import main as ledger_demo
-from sfa.briah.contracts import ValidationResult
+from sfa.assiah.sinks import package_action_id
+from sfa.briah.contracts import Approval, ApprovalPackage, ValidationResult
 from sfa.yetzirah.engine import SephiroticEngine, ZeroGCBuffer, get_daat_context
 
 
@@ -154,7 +156,28 @@ def test_ex07_selective_invalidation_and_approval_package(tmp_path: Path) -> Non
     assert [source for _, source in brief.claims] == ["hash-chain", "wal-fsync"]
     assert brief.contradictions == ("fsync-cost",)
     assert [d.code for d in package.limitations] == ["CONTRADICTORY_SOURCES"]
-    assert published == [research_demo.publication_id(package)]
+    assert published == [package_action_id(package)]
+
+
+def test_ex07_publication_id_depends_on_content() -> None:
+    import dataclasses
+
+    from examples.ex07_research_graph_pipeline import main as research_demo
+
+    def package_for(corpus: Mapping[str, research_demo.Source]) -> ApprovalPackage[object]:
+        package = research_demo.build_pipeline(corpus).run().package
+        assert package is not None
+        return package
+
+    first, again = package_for(research_demo.DEMO_CORPUS), package_for(research_demo.DEMO_CORPUS)
+    changed = package_for(
+        {key: dataclasses.replace(src, claim=src.claim + " Medido en 2026.") for key, src in research_demo.DEMO_CORPUS.items()}
+    )
+    # Mismo contrato y misma version en las tres corridas: lo que distingue la publicacion es el contenido.
+    assert (first.contract_hash, first.artifact.version) == (changed.contract_hash, changed.artifact.version)
+    assert first.artifact.content_hash != changed.artifact.content_hash
+    assert package_action_id(first) == package_action_id(again)
+    assert package_action_id(first) != package_action_id(changed)
 
 
 def test_ex07_publication_requires_approval(tmp_path: Path) -> None:
@@ -165,10 +188,11 @@ def test_ex07_publication_requires_approval(tmp_path: Path) -> None:
     assert package is not None and package.requires_human_approval is True
     log = IdempotentActionLog(WriteAheadLogSink(tmp_path / "approval.wal"))
     published: list[str] = []
-    with pytest.raises(PermissionError):
-        research_demo.publish(package, log, published.append)
-    assert published == [] and log.state(research_demo.publication_id(package)) == "absent"
-    assert research_demo.publish(package, log, published.append, approved_by="revisora") is True
+    with pytest.raises(PermissionError, match="APPROVAL_REQUIRED"):
+        log.execute_package(package, published.append)
+    assert published == [] and log.state(package_action_id(package)) == "absent"
+    approval = Approval("revisora", "2026-12-23T10:00:00Z", package.artifact.content_hash)
+    assert log.execute_package(package, published.append, approval) is True
     assert len(published) == 1
 
 

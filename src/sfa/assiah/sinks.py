@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import hashlib
 import hmac
 import json
@@ -12,6 +13,8 @@ import zlib
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Callable, Generic, Literal, Protocol, TypeVar
+
+from sfa.briah.contracts import Approval, ApprovalPackage
 
 if sys.platform == "win32":
     import errno
@@ -339,11 +342,19 @@ def derive_action_id(run_id: str, node_id: str, artifact_version: int, tool_call
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def package_action_id(package: ApprovalPackage[object]) -> str:
+    """Identificador del efecto de un paquete: el mismo paquete da el mismo id; otro contenido da otro id."""
+    return derive_action_id(
+        f"{package.contract_hash}:{package.artifact.content_hash}", package.artifact.artifact_id, package.artifact.version, 0
+    )
+
+
 class IdempotentActionLog:
     """Registro en WAL de efectos externos de Maljut: cada `action_id` se ejecuta como mucho una vez.
 
     Escribe `PREPARED` antes del efecto y `COMMITTED` despues. Una accion que queda `prepared`
     (el proceso cayo, o el efecto lanzo) esta en duda: no se repite, y `resolve` la cierra.
+    `execute_package` exige ademas la aprobacion humana de un paquete y la deja escrita con la accion.
     """
 
     # ponytail: un proceso por registro; el estado en memoria se reconstruye al abrir. Varios
@@ -352,6 +363,7 @@ class IdempotentActionLog:
         self._wal = wal
         self._lock = threading.Lock()
         self._states: dict[str, ActionState] = {}
+        self._approvals: dict[str, Approval] = {}
         for record in wal.recover_records():
             self._apply(record)
 
@@ -361,6 +373,7 @@ class IdempotentActionLog:
         try:
             entry = json.loads(record)
             action_id, phase = str(entry["action"]), str(entry["phase"])
+            approval = Approval(**entry["approval"]) if "approval" in entry else None
         except (ValueError, KeyError, TypeError) as exc:
             raise WalIntegrityError(f"Registro de accion invalido: {record!r}.") from exc
         if phase == "PREPARED":
@@ -369,25 +382,56 @@ class IdempotentActionLog:
             self._states[action_id] = "committed"
         elif phase == "ABORTED":
             self._states.pop(action_id, None)
+            self._approvals.pop(action_id, None)
         else:
             raise WalIntegrityError(f"Fase de accion desconocida en {record!r}.")
+        if approval is not None and phase != "ABORTED":
+            self._approvals[action_id] = approval
 
-    def _record(self, action_id: str, phase: str) -> None:
-        record = json.dumps({"action": action_id, "phase": phase}, sort_keys=True)
+    @staticmethod
+    def _encode(action_id: str, phase: str, approval: Approval | None) -> str:
+        entry: dict[str, object] = {"action": action_id, "phase": phase}
+        if approval is not None:
+            entry["approval"] = dataclasses.asdict(approval)
+        return json.dumps(entry, sort_keys=True)
+
+    def _record(self, action_id: str, phase: str, approval: Approval | None = None) -> None:
+        record = self._encode(action_id, phase, approval)
         self._wal.materialize(record)
         self._apply(record)
 
     def state(self, action_id: str) -> ActionState:
         return self._states.get(action_id, "absent")
 
+    def approval_of(self, action_id: str) -> Approval | None:
+        """La aprobacion registrada con la accion, si la hay."""
+        return self._approvals.get(action_id)
+
     def execute(self, action_id: str, effect: Callable[[str], None]) -> bool:
         """Ejecuta `effect(action_id)` si la accion no consta. Devuelve True solo si lo ejecuto ahora."""
+        return self._execute(action_id, effect, None)
+
+    def execute_package(
+        self, package: ApprovalPackage[object], effect: Callable[[str], None], approval: Approval | None = None
+    ) -> bool:
+        """Ejecuta el efecto de un paquete como mucho una vez (Maljut).
+
+        Si el paquete exige aprobacion humana, solo con una `Approval` que nombre el contenido de su
+        artefacto. La aprobacion queda escrita en el registro `PREPARED`, antes de que corra el efecto.
+        """
+        if approval is not None and approval.content_hash != package.artifact.content_hash:
+            raise PermissionError("APPROVAL_MISMATCH: la aprobacion nombra otro contenido que el del paquete.")
+        if package.requires_human_approval and approval is None:
+            raise PermissionError("APPROVAL_REQUIRED: el paquete exige aprobacion humana.")
+        return self._execute(package_action_id(package), effect, approval)
+
+    def _execute(self, action_id: str, effect: Callable[[str], None], approval: Approval | None) -> bool:
         # Comprobar y registrar PREPARED es atomico entre hilos: dos llamadas con el mismo id no
         # pueden ver las dos `absent`. El efecto corre fuera del cerrojo.
         with self._lock:
             if self.state(action_id) != "absent":
                 return False
-            self._record(action_id, "PREPARED")
+            self._record(action_id, "PREPARED", approval)
         effect(action_id)
         with self._lock:
             self._record(action_id, "COMMITTED")
@@ -399,3 +443,13 @@ class IdempotentActionLog:
             if self.state(action_id) != "prepared":
                 raise ValueError(f"La accion {action_id} no esta en duda: {self.state(action_id)}.")
             self._record(action_id, "COMMITTED" if committed else "ABORTED")
+
+    def compact(self) -> int:
+        """Reescribe el log con un registro por accion que consta. Devuelve cuantas conserva."""
+        with self._lock:
+            records = [
+                self._encode(action_id, "COMMITTED" if state == "committed" else "PREPARED", self._approvals.get(action_id))
+                for action_id, state in self._states.items()
+            ]
+            self._wal.compact(records)
+            return len(records)

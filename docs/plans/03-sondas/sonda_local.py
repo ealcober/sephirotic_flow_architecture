@@ -1,5 +1,6 @@
 """Plan 03: mediciones locales de P1, P2, P3 (coste de la regla), P5, P6, P8 y P9. Solo lectura.
 
+Mide el estado anterior a la implementacion del plan (`94b5881`): sus sustituciones buscan ese texto.
 Todo lo que modifica ficheros lo hace sobre copias exportadas con `git archive HEAD` a una carpeta
 temporal que se borra al terminar. Desde la raiz del repositorio, con el entorno del proyecto:
 

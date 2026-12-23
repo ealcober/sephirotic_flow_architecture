@@ -15,14 +15,13 @@ from examples.ex07_research_graph_pipeline.main import (
     Brief,
     Source,
     build_pipeline,
-    publication_id,
-    publish,
 )
-from sfa.assiah.sinks import IdempotentActionLog, WriteAheadLogSink
+from sfa.assiah.sinks import IdempotentActionLog, WriteAheadLogSink, package_action_id
 from sfa.atziluth.axioms import LoopStatus
-from sfa.briah.contracts import DecisionTraceRecord
+from sfa.briah.contracts import Approval, DecisionTraceRecord
 
 REVIEWER = "evaluacion automatica"  # quien aprueba la publicacion en los escenarios
+APPROVED_AT = "2026-01-01T00:00:00Z"  # fecha fija: la salida es identica en cada ejecucion
 NOMINAL: Mapping[str, Source] = {k: v for k, v in DEMO_CORPUS.items() if v.supports and not v.stale}
 CONTRADICTORY: Mapping[str, Source] = {k: v for k, v in DEMO_CORPUS.items() if not v.stale}
 INSUFFICIENT: Mapping[str, Source] = {k: v for k, v in DEMO_CORPUS.items() if not v.supports}
@@ -76,19 +75,20 @@ def _run(name: str, corpus: Mapping[str, Source], expected: LoopStatus, wal: Pat
         brief = result.package.artifact.payload
         assert isinstance(brief, Brief)
         bad_claims = sum(1 for _, s in brief.claims if s not in corpus or corpus[s].stale)
+        approval = Approval(REVIEWER, APPROVED_AT, result.package.artifact.content_hash)
         if crash:
             try:
-                IdempotentActionLog(WriteAheadLogSink(wal)).execute(
-                    publication_id(result.package), _crash_after_effect(outbox)
+                IdempotentActionLog(WriteAheadLogSink(wal)).execute_package(
+                    result.package, _crash_after_effect(outbox), approval
                 )
             except RuntimeError:
                 pass
             # Reanudacion: otro proceso relee el WAL, ve la accion en duda y no la repite.
             resumed = IdempotentActionLog(WriteAheadLogSink(wal))
-            publish(result.package, resumed, outbox.append, REVIEWER)
-            resumed.resolve(publication_id(result.package), committed=True)
-        publish(result.package, IdempotentActionLog(WriteAheadLogSink(wal)), outbox.append, REVIEWER)
-        publish(result.package, IdempotentActionLog(WriteAheadLogSink(wal)), outbox.append, REVIEWER)
+            resumed.execute_package(result.package, outbox.append, approval)
+            resumed.resolve(package_action_id(result.package), committed=True)
+        IdempotentActionLog(WriteAheadLogSink(wal)).execute_package(result.package, outbox.append, approval)
+        IdempotentActionLog(WriteAheadLogSink(wal)).execute_package(result.package, outbox.append, approval)
     return ScenarioResult(
         name=name,
         expected=expected,

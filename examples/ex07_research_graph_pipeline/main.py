@@ -5,10 +5,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from sfa.assiah.sinks import IdempotentActionLog, WriteAheadLogSink, derive_action_id
+from sfa.assiah.sinks import IdempotentActionLog, WriteAheadLogSink
 from sfa.atziluth.axioms import StructuredDefect
 from sfa.briah.contracts import (
-    ApprovalPackage,
+    Approval,
     ArtifactEnvelope,
     DecisionTraceRecord,
     RunContract,
@@ -154,24 +154,8 @@ def build_pipeline(
     )
 
 
-def publication_id(package: ApprovalPackage[object]) -> str:
-    """Identificador del efecto externo: el mismo paquete da el mismo id tras una caida."""
-    return derive_action_id(package.contract_hash, package.artifact.artifact_id, package.artifact.version, 0)
-
-
-def publish(
-    package: ApprovalPackage[object],
-    log: IdempotentActionLog,
-    effect: Callable[[str], None],
-    approved_by: str | None = None,
-) -> bool:
-    """Maljut: publica el paquete como mucho una vez. Devuelve True solo si el efecto corrio ahora.
-
-    `requires_human_approval` viaja en el paquete; quien ejecuta el efecto lo hace cumplir.
-    """
-    if package.requires_human_approval and not approved_by:
-        raise PermissionError("El paquete requiere aprobacion humana antes de publicarse.")
-    return log.execute(publication_id(package), effect)
+# Fecha de la aprobacion de la demostracion: fija, para que la salida sea la misma en cada ejecucion.
+DEMO_APPROVED_AT = "2026-01-01T00:00:00Z"
 
 
 def run_demo(wal_path: Path, corpus: Mapping[str, Source] = DEMO_CORPUS) -> tuple[GraphRunResult, list[str]]:
@@ -190,10 +174,12 @@ def run_demo(wal_path: Path, corpus: Mapping[str, Source] = DEMO_CORPUS) -> tupl
     print(f"Yesod (8) Limitaciones    : {[d.code for d in package.limitations]}")
     print(f"Yesod (8) Comprobaciones  : {list(package.checks_passed)}")
     print(f"Requiere aprobacion humana: {package.requires_human_approval}")
-    reviewer = "revisor de guardia"
-    first = publish(package, IdempotentActionLog(WriteAheadLogSink(wal_path)), published.append, reviewer)
+    # Maljut: `requires_human_approval` viaja en el paquete y `execute_package` lo hace cumplir. Quien
+    # aprueba nombra el contenido que vio, y la aprobacion queda escrita con la accion en el WAL.
+    approval = Approval("revisor de guardia", DEMO_APPROVED_AT, package.artifact.content_hash)
+    first = IdempotentActionLog(WriteAheadLogSink(wal_path)).execute_package(package, published.append, approval)
     # Un proceso que arranca de nuevo relee el WAL: la publicacion ya consta y no se repite.
-    again = publish(package, IdempotentActionLog(WriteAheadLogSink(wal_path)), published.append, reviewer)
+    again = IdempotentActionLog(WriteAheadLogSink(wal_path)).execute_package(package, published.append, approval)
     print(f"Maljut (9) Publicado      : primera={first} reintento={again} efectos={len(published)}")
     return result, published
 

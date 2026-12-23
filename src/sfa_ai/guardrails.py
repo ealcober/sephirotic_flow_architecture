@@ -912,7 +912,7 @@ class SqlReadOnlyGuard:
     ) -> None:
         self._tool = sql_tool_name
         self._allowed_tables = (
-            frozenset(t.lower() for t in allowed_tables)
+            frozenset(allowed_tables)
             if allowed_tables is not None
             else None
         )
@@ -1191,9 +1191,15 @@ class SqlReadOnlyGuard:
             if self._allowed_tables is not None:
                 for tbl in referenced:
                     table = tbl.replace(self.QUOTED_MARK, "")
-                    # Un nombre entrecomillado distingue mayusculas: se compara tal cual.
-                    known = table if self.QUOTED_MARK in tbl else table.lower()
-                    if known not in self._allowed_tables:
+                    # La lista se compara literal. Una parte sin comillas solo vale en minusculas: es la
+                    # grafia que nombra la misma tabla en PostgreSQL (pliega), SQLite (no distingue) y
+                    # MySQL en Linux (distingue).
+                    lowercase = all(p.startswith(self.QUOTED_MARK) or p == p.lower() for p in tbl.split("."))
+                    if not lowercase:
+                        errors.append(
+                            f"STEP[{idx}] FORBIDDEN_SQL_TABLE: '{table}' (unquoted names must be lowercase)"
+                        )
+                    elif table not in self._allowed_tables:
                         errors.append(
                             f"STEP[{idx}] FORBIDDEN_SQL_TABLE: '{table}'"
                         )

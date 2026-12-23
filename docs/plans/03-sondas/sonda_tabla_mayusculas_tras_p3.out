@@ -1,0 +1,19 @@
+PostgreSQL: PostgreSQL 16.16 | MySQL: 8.0.46-0ubuntu0.24.04.6
+MySQL lower_case_table_names = 0
+tablas gemelas: PostgreSQL rc=0 'CREATE TABLE\nINSERT 0 1\nCREATE SCHEMA\nCREATE TABLE\nINSERT 0 1\nCREATE SCHEMA\nCREA' | MySQL tabla rc=0 '' | MySQL base rc=0 ''
+MySQL SHOW TABLES en con: ['USERS', 'orders', 'secrets', 'users']
+
+vector                       PostgreSQL       MySQL            guard hoy  regla candidata
+tabla en mayusculas          no               lee              bloquea    bloquea
+tabla con inicial mayuscula  no               no               bloquea    bloquea
+tabla "USERS"                lee              no               bloquea    bloquea
+tabla `USERS`                no               lee              bloquea    bloquea
+base en mayusculas           no               lee              bloquea    bloquea
+base "APP"                   lee              no               bloquea    bloquea
+base `APP`                   no               lee              bloquea    bloquea
+control users                no               no               ACEPTA     ACEPTA
+control app.users            no               no               ACEPTA     ACEPTA
+
+celdas que no coinciden con la prediccion: 0
+vectores que un motor lee y el guard acepta: hoy 0 | con la regla candidata 0
+servidores parados y datos borrados | python 3.14.5

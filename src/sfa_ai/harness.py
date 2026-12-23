@@ -32,12 +32,13 @@ class ToolFailure:
 
 @dataclass(frozen=True, slots=True)
 class ToolSpec:
-    """Herramienta de interfaz estrecha: argumentos exactos y, si lee una fuente, cual."""
+    """Herramienta de interfaz estrecha: argumentos declarados, obligatorios y opcionales, y, si lee una fuente, cual."""
 
     name: str
     handler: Callable[[Mapping[str, object]], str]
     required_args: frozenset[str] = frozenset()
     source_arg: str | None = None
+    optional_args: frozenset[str] = frozenset()
 
 
 class HarnessPolicyGate:
@@ -66,14 +67,11 @@ class HarnessPolicyGate:
         spec = self._tools.get(call.tool_name)
         if spec is None:
             return ToolFailure("TOOL_NOT_REGISTERED", f"'{call.tool_name}' no tiene ToolSpec.", False)
-        expected = spec.required_args | ({spec.source_arg} if spec.source_arg else frozenset())
+        required = spec.required_args | ({spec.source_arg} if spec.source_arg else frozenset())
         given = frozenset(call.arguments)
-        if given != expected:
-            return ToolFailure(
-                "INVALID_ARGUMENTS",
-                f"faltan {sorted(expected - given)}, sobran {sorted(given - expected)}.",
-                True,
-            )
+        missing, extra = required - given, given - required - spec.optional_args
+        if missing or extra:
+            return ToolFailure("INVALID_ARGUMENTS", f"faltan {sorted(missing)}, sobran {sorted(extra)}.", True)
         if spec.source_arg is not None:
             source = str(call.arguments[spec.source_arg])
             if source not in self._contract.allowed_sources:

@@ -152,6 +152,23 @@ class ApprovalPackage(Generic[T]):
     requires_human_approval: bool
 
 
+@dataclass(frozen=True, slots=True)
+class Approval:
+    """Aprobacion humana de un paquete: quien, cuando y sobre que contenido.
+
+    `content_hash` es el del artefacto que el revisor vio. `approved_at` lo pone quien llama: el
+    reloj es una frontera externa.
+    """
+
+    approver: str
+    approved_at: str
+    content_hash: str
+
+    def __post_init__(self) -> None:
+        if not self.approver:
+            raise ValueError("approver no puede estar vacio.")
+
+
 _HARNESS_PERMISSION = frozenset({"TOOL_NOT_ALLOWED", "SOURCE_NOT_ALLOWED"})
 _HARNESS_SCOPE = frozenset({"TOOL_NOT_REGISTERED", "INVALID_ARGUMENTS", "TOOL_BUDGET_EXHAUSTED", "TOOL_ERROR"})
 
