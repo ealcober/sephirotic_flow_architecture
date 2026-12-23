@@ -1305,3 +1305,25 @@ def test_p10_unknown_phase_in_the_log_is_an_integrity_error(tmp_path: Path) -> N
 def test_p14_duplicate_node_id_is_rejected() -> None:
     with pytest.raises(ValueError, match="duplicado"):
         SephiroticGraphRuntime(_contract(), [GraphNode("a", _leaf("A")), GraphNode("a", _leaf("B"))])
+
+
+def test_p34_consumer_resolving_another_temp_dir_fails_closed(tmp_path: Path) -> None:
+    # El fichero de cerrojo vive en tempfile.gettempdir(), que depende del entorno de cada proceso.
+    # Un consumidor que resuelve otro directorio no crea un cerrojo propio: falla y dice por que.
+    with ZeroGCBuffer(byte_size=80, stride=8) as owner:
+        consumer = (
+            "from sfa.yetzirah.engine import ZeroGCBuffer\n"
+            f"ZeroGCBuffer(byte_size=80, name={owner.name!r}, stride=8, create=False)\n"
+        )
+        src_dir = str(Path(__file__).resolve().parents[1] / "src")
+        other_temp = {name: str(tmp_path) for name in ("TMPDIR", "TEMP", "TMP")}
+        proc = subprocess.run(
+            [sys.executable, "-c", consumer],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PYTHONPATH": src_dir, **other_temp},
+            timeout=30,
+        )
+    assert proc.returncode != 0
+    assert "FileNotFoundError" in proc.stderr and "otro directorio temporal" in proc.stderr
+    assert list(tmp_path.iterdir()) == []

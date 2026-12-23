@@ -806,7 +806,7 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
      - **Aceptación:** en Linux, `pytest tests/test_plan_01.py -k p27` pasa y `pytest` completo pasa con 0 tests saltados. En Windows 11, `gate-win11.out` muestra mypy sin errores, ruff limpio, `pytest` con 0 fallos y saltados solo los tests que dependen de POSIX, y los 7 ejemplos con `exit=0`.
   5. **Documentación.** README (plataformas) y `claude.md` §3.5. Hasta que exista `gate-win11.out` en verde: «`SubprocessPythonSandbox` requires POSIX and refuses to be built elsewhere. The `msvcrt` branches of the WAL and `ZeroGCBuffer` ship without test coverage.» Con el gate en verde, la segunda frase pasa a: «The WAL and `ZeroGCBuffer` are verified on Linux and on Windows 11.»
   - **Cierre.** Verificado por lectura de `sandbox.py:44` y con la sonda S15. Se cayó que el pendiente de Windows fueran solo las ramas `msvcrt`: el sandbox no puede funcionar allí. Queda abierto el paso del titular: ejecutar el protocolo tras la implementación.
-- **BLOQUEO:** el gate de Windows 11 todavía no está en verde. Medido en [`gate-win11.out`](01-sondas/gate-win11.out) sobre `511bf21` (Windows 11 10.0.26300, Python 3.13.14): mypy sin errores en 47 ficheros, ruff limpio, 220 passed, 16 skipped, **1 failed**, 7 ejemplos con `exit=0`. El fallo es `test_p14_ipc_consumer_process_does_not_unlink_segment`: su subproceso recibía solo `PYTHONPATH` y, sin `SYSTEMROOT`, `asyncio` no carga Winsock (`WinError 10106`). Ronda 1 de remediación: el test pasa `SYSTEMROOT` cuando existe. Ese arreglo no se puede ejecutar en Linux: lo resuelve el titular repitiendo el protocolo en Windows 11 sobre el último commit de `main`; con 0 fallos, el punto pasa a `AUDITADO`, se retiran los seis `pragma: no cover` y la frase de plataformas pasa a su segunda forma.
+- **BLOQUEO:** el gate de Windows 11 todavía no está en verde. Dos corridas de [`gate-win11.out`](01-sondas/gate-win11.out) (Windows 11 10.0.26300, Python 3.13.14), las dos con mypy y ruff limpios, 220 passed, 16 skipped, **1 failed** y 7 ejemplos con `exit=0`. El fallo es en las dos `test_p14_ipc_consumer_process_does_not_unlink_segment`, por dos causas sucesivas de su subproceso con entorno mínimo: sin `SYSTEMROOT`, `asyncio` no carga Winsock (ronda 1); sin `TEMP`, el hijo resuelve otro directorio temporal y no encuentra el cerrojo del creador (ronda 2, P34). Remediación de la ronda 2: el hijo hereda el entorno, que es la configuración que ya pasa en Windows en `test_ex03_shares_buffer_across_processes`. Queda **una ronda** de las tres que admite un hallazgo: lo resuelve el titular repitiendo el protocolo en Windows 11 sobre el último commit de `main`; con 0 fallos, el punto pasa a `AUDITADO`, se retiran los seis `pragma: no cover` y la frase de plataformas pasa a su segunda forma.
 - **Estado:** BLOQUEO
 
 #### P28. Los vectores SQL de PostgreSQL y MySQL solo están razonados, no ejecutados
@@ -893,7 +893,7 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
 
 ### 8.1 Puntos nuevos aparecidos durante la implementación
 
-Aparecieron al implementar. El P32 resultó ser un test falso y se resolvió en la revisión; el P33 queda para un plan posterior.
+Aparecieron al implementar y al medir en Windows. El P32 resultó ser un test falso y se resolvió en la revisión; el P34 lo destapó el gate de Windows 11 y se resolvió en su remediación; el P33 queda para un plan posterior.
 
 #### P32. La medición de heap de `ex03` no mide nada
 - **Evidencia:** `measure_hot_loop` filtraba `snapshot.statistics("filename")` por `lineno in (26, 27, 28)`, y `test_zero_gc_hot_loop_has_zero_traced_heap` exige que la suma sea 0. Agrupada por fichero, `tracemalloc` deja `lineno` a 0: el filtro no coincidía nunca. Medido en la revisión: un `step()` que retiene un `bytearray(4096)` en cada paso daba 0 bytes, y la mutación `ex03-measure` de [`reversiones.py`](01-sondas/reversiones.py) no hacía fallar el test.
@@ -914,6 +914,19 @@ Aparecieron al implementar. El P32 resultó ser un test falso y se resolvió en 
 - **Falsación:** que un ejemplo ejecute herramientas a través de `HarnessPolicyGate` bajo un `RunContract` y termine con `exit=0`.
 - **Remedio (código de ejemplo):** un ejemplo, o una ampliación de `ex07`, en el que `discover` lea el corpus a través de la puerta.
 - **Estado:** PENDIENTE
+
+#### P34. El fichero de cerrojo de `ZeroGCBuffer` depende del directorio temporal de cada proceso
+- **Evidencia:** la ruta sale de `tempfile.gettempdir()` ([engine.py:115](../../src/sfa/yetzirah/engine.py#L115)), que cada proceso resuelve desde su entorno (`TMPDIR`, `TEMP`, `TMP`). Segunda corrida de [`gate-win11.out`](01-sondas/gate-win11.out): un consumidor lanzado con entorno mínimo busca `C:\WINDOWS\Temp\sfa_shm_*.lock` mientras el creador lo dejó en el temporal del usuario. Reproducido en Linux con `TMPDIR` distinto: con el código vigente el consumidor falla con `FileNotFoundError`; con el código anterior al P23 se adjuntaba y creaba un segundo fichero de cerrojo en su propio temporal.
+- **Daño:** antes del P23, **silencioso**: dos procesos con temporales distintos bloqueaban ficheros distintos y `ipc_lock()` no excluía nada. Desde el P23, el consumidor falla en cerrado; faltaba que el error dijera la causa y que la restricción estuviera escrita.
+- **Sesgo:** optimista antes del P23; conservador después.
+- **Falsación:** que un consumidor que resuelve otro directorio temporal falle con un mensaje que nombre la causa y sin crear ningún fichero.
+- **Remedio (código, test y documentación):** el error del consumidor nombra la ruta y la causa; la restricción se documenta; un test la fija.
+- **Ampliación e implementación (remediación del P27, ronda 2, 2026-12-23).**
+  1. **Challenge.** La ruta tiene que ser la misma para todos los procesos que comparten el segmento. Derivarla de algo que no dependa del entorno exigiría una ubicación fija por plataforma o un mecanismo distinto por sistema operativo (mutex con nombre en Windows). La solución mínima y segura es la que ya da el P23, fallar en cerrado, más decirlo. Un parámetro `lock_dir` para procesos con temporales legítimamente distintos es una ampliación de la API pública: queda como decisión del titular.
+  2. **Implementación.** El `FileNotFoundError` del consumidor lleva la ruta buscada y las dos causas posibles (el creador ya cerró, o este proceso resuelve otro directorio temporal). El test de la auditoría 01 que lanza el consumidor hereda el entorno del proceso de test.
+  3. **Tests.** `test_p34_consumer_resolving_another_temp_dir_fails_closed`. **Aceptación:** `pytest tests/test_plan_01.py -k p34` pasa.
+  4. **Documentación.** README (fila «Shared Memory IPC») y `claude.md` §3.3: «Creator and consumers must resolve the same temporary directory (`tempfile.gettempdir()`), where the lock file lives; a consumer that resolves another one fails with `FileNotFoundError`.»
+- **Estado:** IMPLEMENTADO
 
 ---
 
@@ -937,7 +950,7 @@ Cada test nuevo se verifica por reversión real antes de dar su punto por cerrad
 
 - Que `os.unshare(CLONE_NEWUSER | CLONE_NEWNET)` esté disponible fuera de este host. Solo se midió aquí (Linux 7.3, Python 3.14); en contenedores o kernels con los espacios de nombres de usuario deshabilitados falla, y por eso el P9 nace desactivado.
 - La rama de fallo en cerrado del P9 (código 125) no tiene test: no hay forma portable de hacer fallar `os.unshare` sin privilegios.
-- De Windows (P27), tras la medición de [`gate-win11.out`](01-sondas/gate-win11.out): que el arreglo del entorno del subproceso de `test_p14_ipc_consumer_process_does_not_unlink_segment` lo deje en verde (se escribió en Linux, donde `SYSTEMROOT` no existe), y el comportamiento de `msvcrt.locking` con `LK_LOCK` bajo una contención de más de 10 segundos, que ningún test provoca. El resto de las predicciones está contrastado en el §15.
+- De Windows (P27), tras las dos mediciones de [`gate-win11.out`](01-sondas/gate-win11.out): que con el entorno heredado `test_p14_ipc_consumer_process_does_not_unlink_segment` quede en verde y que `test_p34_consumer_resolving_another_temp_dir_fails_closed` pase allí (los dos se escribieron y probaron en Linux), y el comportamiento de `msvcrt.locking` con `LK_LOCK` bajo una contención de más de 10 segundos, que ningún test provoca. El resto de las predicciones está contrastado en el §15.
 - El comportamiento de los vectores SQL en versiones de PostgreSQL y MySQL distintas de las medidas (16.16 y 8.0.46), y en otros motores (MariaDB, SQL Server, Oracle). La revisión repitió la sonda en esas dos versiones con el mismo resultado: 0 vectores aceptados por el guard.
 - Que los valores `xhigh` y `max` de `reasoning.effort` existan en la API. El nombre del modelo, `gpt-6.1-sol`, lo confirma el titular (P29); el agente no lo ha medido.
 - Que un Guevurá no determinista no exista entre los usuarios del motor: el corte por estancamiento del P3 usa la huella de defectos y da por hecho que el mismo candidato produce el mismo veredicto.
@@ -998,6 +1011,13 @@ Caídas durante la revisión (2026-12-23):
 - **«El hash del contrato viaja en cada artefacto»** (README). `ArtifactEnvelope` no lo lleva; viaja en el paquete de aprobación y en la traza.
 - **«Hoy las líneas 26 a 28 de `ex03` son el cuerpo de `step()` y el test mide»** (P32, del agente). El número de línea era lo de menos: agrupada por fichero, la estadística de `tracemalloc` deja `lineno` a 0 y el filtro no coincidía nunca. Lección: de una guarda se comprueba que falla con el defecto puesto, no que sus números parezcan correctos.
 - **«El sandbox mata al hijo en cualquier salida»** (P8). Con `subprocess.Popen`, una excepción en el padre a mitad de lectura dejaba al hijo vivo; `subprocess.run`, al que sustituyó, lo mataba. Ahora lo hace un `finally`.
+
+Caídas durante la medición en Windows 11 (2026-12-23):
+
+- **«El fallo de Windows es un defecto del test, no de producción»** (remediación de la ronda 1, del agente). Incompleto: debajo estaba el P34. El entorno mínimo del test ocultaba dos problemas, y el segundo es de producción: la ruta del cerrojo depende del directorio temporal de cada proceso.
+- **«Un consumidor que no encuentra el fichero de cerrojo llega tarde: el creador ya cerró»** (P23). Hay una segunda causa: que el consumidor resuelva otro directorio temporal. El mensaje de error nombra ahora las dos.
+- **«`ipc_lock()` excluye a todos los procesos que comparten el segmento»** (documentación anterior al plan). Solo a los que resuelven el mismo directorio temporal; antes del P23, los demás bloqueaban un fichero propio sin enterarse.
+- **«Los dos `test_p09_*` se saltan solos en Windows porque `os.unshare` no existe»** (predicción del §10). Se saltan, pero por `conftest.py`: nombran el constructor del sandbox.
 
 ## 12. Bloqueos abiertos
 
@@ -1122,7 +1142,7 @@ Con el P27 en `AUDITADO` y el P33 resuelto, una nueva pasada de `/challenge-revi
 
 ## 15. Medición en Windows 11 (P27, 2026-12-23)
 
-Protocolo del P27 ejecutado por el titular en Windows 11 nativo, sobre `511bf21`. Salida: [`gate-win11.out`](01-sondas/gate-win11.out) (commit `dd9e8a3`). Entorno: Windows 11 10.0.26300, Python 3.13.14.
+Protocolo del P27 ejecutado por el titular en Windows 11 nativo, dos veces: sobre `511bf21` (salida en el commit `dd9e8a3`) y sobre `c9710c3` (salida en el commit `c7a556d`, que es la que contiene hoy [`gate-win11.out`](01-sondas/gate-win11.out)). Entorno: Windows 11 10.0.26300, Python 3.13.14. Los recuentos de esta tabla son los mismos en las dos corridas.
 
 | Paso | Resultado |
 | :-- | :-- |
@@ -1149,10 +1169,20 @@ Las ramas `msvcrt` del WAL y de `ZeroGCBuffer` quedan ejercitadas por primera ve
 
 ### 15.2 Remediación, ronda 1
 
-- **Fallo:** `tests/test_audit_2026_11_25.py::test_p14_ipc_consumer_process_does_not_unlink_segment`. Su subproceso recibía `env={"PYTHONPATH": src_dir}`. Es un defecto del test: el código de producción que comparte el buffer entre procesos (`ex03`) hereda el entorno y pasa.
+- **Fallo:** `tests/test_audit_2026_11_25.py::test_p14_ipc_consumer_process_does_not_unlink_segment`. Su subproceso recibía `env={"PYTHONPATH": src_dir}`. La ronda 1 lo trató como un defecto solo del test; la segunda corrida mostró que debajo había uno de producción (§15.4).
 - **Parche:** el test añade `SYSTEMROOT` al entorno del subproceso cuando existe. De los tres subprocesos con entorno mínimo de la suite, es el único que corre en Windows; los otros dos pertenecen a tests del sandbox, que allí se saltan.
-- **Verificación:** en Linux el test pasa con `SYSTEMROOT` ausente y con `SYSTEMROOT` puesto. En Windows está sin ejecutar: lo confirma una segunda corrida del protocolo.
+- **Verificación:** en Linux el test pasa con `SYSTEMROOT` ausente y con `SYSTEMROOT` puesto. En Windows, la segunda corrida confirma que `asyncio` carga con `SYSTEMROOT` en el entorno.
 
-### 15.3 Lo que falta para cerrar el P27
+### 15.3 Segunda corrida y remediación, ronda 2
+
+Segunda ejecución del protocolo, sobre `c9710c3` (salida en el commit `c7a556d`): mismos recuentos, 220 passed, 16 skipped, 1 failed.
+
+- **Qué cambió:** el arreglo de `SYSTEMROOT` funcionó, `asyncio` carga. El mismo test falla ahora más adelante: `FileNotFoundError: 'C:\\WINDOWS\\Temp\\sfa_shm_wnsm_2f2da0cd.lock'`.
+- **Causa:** de producción. La ruta del cerrojo sale de `tempfile.gettempdir()`; el hijo, sin `TEMP`, resuelve `C:\WINDOWS\Temp` y el creador el temporal del usuario. Es el P34.
+- **Predicción y medición en Linux (antes de parchear):** con `TMPDIR` distinto, el código vigente falla con `FileNotFoundError` y el anterior al P23 se adjunta y crea un segundo cerrojo. Las dos se cumplen.
+- **Parche:** el error del consumidor nombra la ruta y la causa; el test de la auditoría 01 hereda el entorno; `test_p34_consumer_resolving_another_temp_dir_fails_closed` fija la restricción; README y `claude.md` la documentan.
+- **Lección:** la ronda 1 arregló el síntoma que mostraba el traceback y dio por hecho que no había más. Un subproceso con entorno mínimo puede fallar por cada variable que falta, una detrás de otra; heredar el entorno es la configuración medida, no una conjetura.
+
+### 15.4 Lo que falta para cerrar el P27
 
 Una corrida del protocolo en Windows 11 sobre el último commit de `main` con 0 fallos. Con ella: el P27 pasa a `AUDITADO`, se retiran los seis `pragma: no cover` de las ramas `win32` y la frase de plataformas de README y `claude.md` pasa a «The WAL and `ZeroGCBuffer` are verified on Linux and on Windows 11.»

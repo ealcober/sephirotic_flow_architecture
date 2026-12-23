@@ -31,7 +31,7 @@ Kéter, Jojmá y Biná actúan como una sola unidad y el flujo conserva la direc
 | `src/sfa_ai/harness.py` | 105 | `ToolFailure`, `ToolSpec`, `HarnessPolicyGate`, `render_untrusted_observations` |
 | `examples/ex07_research_graph_pipeline/main.py` (y su `__init__.py`) | 192 | `build_pipeline`, `publish`, `run_demo` |
 | `benchmarks/eval_workflows.py` | 156 | `run_scenarios`, `WorkflowEvalReport` |
-| `tests/test_plan_01.py` | 1307 | 100 tests con prefijo `test_pNN_` |
+| `tests/test_plan_01.py` | 1329 | 101 tests con prefijo `test_pNN_` |
 | `tests/test_workflow_regression.py` | 53 | 6 tests, uno por escenario y uno de métricas |
 | `tests/conftest.py` | 37 | `needs_posix`, `function_needs_posix`, `pytest_collection_modifyitems` |
 | `docs/plans/01-sondas/reversiones.py` y `reversiones.out` | — | Arnés de verificación por reversión y su salida |
@@ -103,7 +103,7 @@ La columna «Llamantes» lista los módulos de `src/`, `examples/` y `benchmarks
 
 ## 5. Tests por punto
 
-`tests/test_plan_01.py` (100 tests):
+`tests/test_plan_01.py` (101 tests):
 
 | Punto | Tests | Punto | Tests | Punto | Tests |
 | :-- | --: | :-- | --: | :-- | --: |
@@ -115,6 +115,7 @@ La columna «Llamantes» lista los módulos de `src/`, `examples/` y `benchmarks
 | P6 | 8 | P14 | 11 | P23 | 1 |
 | P7 | 1 | P15 | 5 | P27 | 2 |
 | P8 | 4 | | | P28 | 11 |
+| | | | | P34 | 1 |
 
 Fuera de ese fichero: P17 y P25 en `tests/test_examples.py` (`test_ex07_selective_invalidation_and_approval_package`, `test_ex03_shares_buffer_across_processes`), P32 en el mismo fichero (`test_zero_gc_measurement_detects_a_step_that_retains_memory`) y P19 en `tests/test_workflow_regression.py` (6 tests). P24, P26, P29 y P30 se aceptan con los `grep` que fija el plan; P31 con las comprobaciones de la sección 6.
 
@@ -131,8 +132,8 @@ Dos mediciones hechas durante la implementación:
 | :-- | :-- |
 | `mypy src tests examples benchmarks` | Sin errores en 47 ficheros |
 | `ruff check .` | `All checks passed!` |
-| `pytest` en Python 3.14 | 237 passed, 0 saltados |
-| `pytest` en Python 3.12 | 237 passed |
+| `pytest` en Python 3.14 | 238 passed, 0 saltados |
+| `pytest` en Python 3.12 | 238 passed |
 | Los 7 ejemplos (`examples/ex01` a `ex07`) | `exit=0` en los 7 |
 | `benchmarks/bench_zero_gc.py` y `benchmarks/eval_workflows.py` | `exit=0` en los 2 |
 | Bloques Python del README | 2 bloques, `ast.parse` los acepta; el de grafos se ejecuta y sus `assert` pasan |
@@ -140,12 +141,12 @@ Dos mediciones hechas durante la implementación:
 | Versión | `grep -rn "1\.1\.0" pyproject.toml CITATION.cff README.md claude.md` no devuelve nada; el texto del whitepaper no contiene «1.1.0» |
 | Verificación por reversión real | 80 mutaciones de la lógica de producción, aplicadas sobre una copia exportada del índice ([`reversiones.out`](../../plans/01-sondas/reversiones.out)): las 80 hacen fallar los tests de su punto. El P28 no lleva mutación: sus tests ejercitan un guard que esta integración no modifica |
 
-La línea base antes de la integración era de 128 tests; la integración añade 109.
+La línea base antes de la integración era de 128 tests; la integración añade 110.
 
 ---
 
 ## 7. Abierto
 
-- **Windows (P27).** Medido en `docs/plans/01-sondas/gate-win11.out` (Windows 11, Python 3.13.14): mypy y ruff limpios, 220 passed, 16 skipped, 1 failed, 7 ejemplos con `exit=0`. El fallo, `test_p14_ipc_consumer_process_does_not_unlink_segment`, es del entorno del subproceso del test (falta `SYSTEMROOT`) y está remediado; falta repetir el protocolo para confirmarlo.
+- **Windows (P27).** Dos corridas en `docs/plans/01-sondas/gate-win11.out` (Windows 11, Python 3.13.14), las dos con mypy y ruff limpios, 220 passed, 16 skipped, 1 failed y 7 ejemplos con `exit=0`. El fallo, `test_p14_ipc_consumer_process_does_not_unlink_segment`, destapó el P34: la ruta del cerrojo de `ZeroGCBuffer` depende del directorio temporal de cada proceso. Está remediado (el consumidor falla en cerrado diciendo la causa, y la restricción está documentada); falta una tercera corrida para confirmar el gate en verde.
 - **Punto nuevo anotado en el plan, sin implementar:** P33 (el *harness* de `sfa_ai` no tiene ningún ejemplo ejecutable). El P32 (la medición de heap de `ex03`) está resuelto: `measure_hot_loop` agrupa por línea y `test_zero_gc_measurement_detects_a_step_that_retains_memory` fija que sabe fallar.
 - **Sello.** La revisión audita 31 puntos (P1 a P26, P28 a P32). El sello espera a la salida de Windows 11 del P27 y a que el P33 se implemente o pase a otro plan.

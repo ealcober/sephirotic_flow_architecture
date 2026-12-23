@@ -119,9 +119,14 @@ class ZeroGCBuffer:
         # creador ya cerro) y falla en vez de bloquear sobre un fichero que nadie mas comparte.
         try:
             self._ipc_lock_fh: BinaryIO = self._ipc_lock_path.open("a+b" if create else "r+b")
-        except FileNotFoundError:
+        except FileNotFoundError as exc:
             self._shm.close()
-            raise
+            # La ruta sale de tempfile.gettempdir(), que depende del entorno de cada proceso: un
+            # consumidor con otro TMPDIR/TEMP buscaria el cerrojo donde el creador no lo dejo.
+            raise FileNotFoundError(
+                f"No existe el cerrojo del creador en {self._ipc_lock_path}: el creador ya cerro, o "
+                "este proceso resuelve otro directorio temporal (TMPDIR/TEMP) que el creador."
+            ) from exc
         self._ipc_thread_lock = threading.Lock()
         self._finalizer = weakref.finalize(
             self, _cleanup_shm, self._shm, self._owns_segment, self._ipc_lock_fh, self._ipc_lock_path

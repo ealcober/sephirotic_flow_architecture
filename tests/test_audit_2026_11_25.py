@@ -484,8 +484,10 @@ def test_p14_ipc_consumer_process_does_not_unlink_segment() -> None:
             [sys.executable, "-c", consumer],
             capture_output=True,
             text=True,
-            # Entorno minimo; en Windows, sin SYSTEMROOT asyncio no carga Winsock (WinError 10106).
-            env={"PYTHONPATH": src_dir, **{k: os.environ[k] for k in ("SYSTEMROOT",) if k in os.environ}},
+            # El hijo hereda el entorno: necesita el mismo directorio temporal que el creador (alli
+            # vive el fichero de cerrojo) y, en Windows, SYSTEMROOT para que asyncio cargue Winsock.
+            # Medido en docs/plans/01-sondas/gate-win11.out con un entorno minimo: fallaba por los dos.
+            env={**os.environ, "PYTHONPATH": src_dir},
             timeout=30,
         )
         assert proc.returncode == 0, proc.stderr
