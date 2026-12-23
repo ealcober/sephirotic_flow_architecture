@@ -893,7 +893,7 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
 
 ### 8.1 Puntos nuevos aparecidos durante la implementación
 
-Aparecieron al implementar y al medir en Windows. El P32 resultó ser un test falso y se resolvió en la revisión; el P34 lo destapó el gate de Windows 11 y se resolvió en su remediación; el P33 queda para un plan posterior.
+Aparecieron al implementar y al medir en Windows. El P32 resultó ser un test falso y se resolvió en la revisión; el P34 lo destapó el gate de Windows 11 y se resolvió en su remediación; el P33 se trasladó al [plan 02](02-arreglos-y-pendientes-del-plan-01.md) por decisión del titular.
 
 #### P32. La medición de heap de `ex03` no mide nada
 - **Evidencia:** `measure_hot_loop` filtraba `snapshot.statistics("filename")` por `lineno in (26, 27, 28)`, y `test_zero_gc_hot_loop_has_zero_traced_heap` exige que la suma sea 0. Agrupada por fichero, `tracemalloc` deja `lineno` a 0: el filtro no coincidía nunca. Medido en la revisión: un `step()` que retiene un `bytearray(4096)` en cada paso daba 0 bytes, y la mutación `ex03-measure` de [`reversiones.py`](01-sondas/reversiones.py) no hacía fallar el test.
@@ -913,7 +913,7 @@ Aparecieron al implementar y al medir en Windows. El P32 resultó ser un test fa
 - **Sesgo:** neutro.
 - **Falsación:** que un ejemplo ejecute herramientas a través de `HarnessPolicyGate` bajo un `RunContract` y termine con `exit=0`.
 - **Remedio (código de ejemplo):** un ejemplo, o una ampliación de `ex07`, en el que `discover` lea el corpus a través de la puerta.
-- **Estado:** PENDIENTE
+- **Trasladado:** al punto P9 del [plan 02](02-arreglos-y-pendientes-del-plan-01.md), por decisión del titular (2026-12-23). Sale del alcance de este plan y su número no se reutiliza aquí.
 
 #### P34. El fichero de cerrojo de `ZeroGCBuffer` depende del directorio temporal de cada proceso
 - **Evidencia:** la ruta sale de `tempfile.gettempdir()` ([engine.py:115](../../src/sfa/yetzirah/engine.py#L115)), que cada proceso resuelve desde su entorno (`TMPDIR`, `TEMP`, `TMP`). Segunda corrida de [`gate-win11.out`](01-sondas/gate-win11.out): un consumidor lanzado con entorno mínimo busca `C:\WINDOWS\Temp\sfa_shm_*.lock` mientras el creador lo dejó en el temporal del usuario. Reproducido en Linux con `TMPDIR` distinto: con el código vigente el consumidor falla con `FileNotFoundError`; con el código anterior al P23 se adjuntaba y creaba un segundo fichero de cerrojo en su propio temporal.
@@ -922,7 +922,7 @@ Aparecieron al implementar y al medir en Windows. El P32 resultó ser un test fa
 - **Falsación:** que un consumidor que resuelve otro directorio temporal falle con un mensaje que nombre la causa y sin crear ningún fichero.
 - **Remedio (código, test y documentación):** el error del consumidor nombra la ruta y la causa; la restricción se documenta; un test la fija.
 - **Ampliación e implementación (remediación del P27, ronda 2, 2026-12-23).**
-  1. **Challenge.** La ruta tiene que ser la misma para todos los procesos que comparten el segmento. Derivarla de algo que no dependa del entorno exigiría una ubicación fija por plataforma o un mecanismo distinto por sistema operativo (mutex con nombre en Windows). La solución mínima y segura es la que ya da el P23, fallar en cerrado, más decirlo. Un parámetro `lock_dir` para procesos con temporales legítimamente distintos es una ampliación de la API pública: queda como decisión del titular.
+  1. **Challenge.** La ruta tiene que ser la misma para todos los procesos que comparten el segmento. Derivarla de algo que no dependa del entorno exigiría una ubicación fija por plataforma o un mecanismo distinto por sistema operativo (mutex con nombre en Windows). La solución mínima y segura es la que ya da el P23, fallar en cerrado, más decirlo. Un parámetro `lock_dir` para procesos con temporales legítimamente distintos es una ampliación de la API pública: es el punto P3 del [plan 02](02-arreglos-y-pendientes-del-plan-01.md).
   2. **Implementación.** El `FileNotFoundError` del consumidor lleva la ruta buscada y las dos causas posibles (el creador ya cerró, o este proceso resuelve otro directorio temporal). El test de la auditoría 01 que lanza el consumidor hereda el entorno del proceso de test.
   3. **Tests.** `test_p34_consumer_resolving_another_temp_dir_fails_closed`. **Aceptación:** `pytest tests/test_plan_01.py -k p34` pasa.
   4. **Documentación.** README (fila «Shared Memory IPC») y `claude.md` §3.3: «Creator and consumers must resolve the same temporary directory (`tempfile.gettempdir()`), where the lock file lives; a consumer that resolves another one fails with `FileNotFoundError`.»
@@ -1131,7 +1131,7 @@ La reversión se hace con [`reversiones.py`](01-sondas/reversiones.py) sobre una
 
 Con el P27 en `AUDITADO` y el P33 resuelto, una nueva pasada de `/challenge-revision` emite el sello.
 
-**Estado posterior:** el P27 se cerró con la tercera corrida de Windows 11 (§15.4). Para el sello quedan el P33, `PENDIENTE`, y el P34, `IMPLEMENTADO` y a la espera de su auditoría.
+**Estado posterior:** el P27 se cerró con la tercera corrida de Windows 11 (§15.4) y el P33 se trasladó al [plan 02](02-arreglos-y-pendientes-del-plan-01.md) (2026-12-23), que recoge también lo que este plan dejó sin medir. Para el sello queda la auditoría del P34, `IMPLEMENTADO`.
 
 ### 14.4 Restricciones vigentes que la revisión deja escritas
 

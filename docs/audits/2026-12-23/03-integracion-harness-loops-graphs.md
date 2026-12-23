@@ -81,7 +81,7 @@ La columna «Llamantes» lista los módulos de `src/`, `examples/` y `benchmarks
 | Assiah | `IdempotentActionLog` | `ex07`, `eval_workflows.py` |
 | Assiah | `derive_action_id` | `ex07` |
 | `sfa_ai` | `render_untrusted_observations` | `sfa_ai/reconciler.py` |
-| `sfa_ai` | `HarnessPolicyGate`, `ToolFailure`, `ToolSpec`, `HarnessRunState`, `HarnessRunStateRota`, `ArtifactRef`, `from_contract` | Solo los tests (`test_p01_*`, `test_p05_*`, `test_p06_*`, `test_p07_*`, `test_p20_*`, `test_p22_*`). Registrado como punto abierto P33 del plan |
+| `sfa_ai` | `HarnessPolicyGate`, `ToolFailure`, `ToolSpec`, `HarnessRunState`, `HarnessRunStateRota`, `ArtifactRef`, `from_contract` | Solo los tests (`test_p01_*`, `test_p05_*`, `test_p06_*`, `test_p07_*`, `test_p20_*`, `test_p22_*`). Es el punto P9 del plan 02 (`docs/plans/02-arreglos-y-pendientes-del-plan-01.md`) |
 
 ---
 
@@ -148,5 +148,5 @@ La línea base antes de la integración era de 128 tests; la integración añade
 ## 7. Abierto
 
 - **Windows (P27).** Gate en verde en Windows 11 (10.0.26300, Python 3.13.14), tercera corrida de `docs/plans/01-sondas/gate-win11.out`: mypy y ruff limpios, 222 passed, 16 skipped (los que dependen de POSIX), 0 failed y 7 ejemplos con `exit=0`. Las dos primeras corridas destaparon el P34: la ruta del cerrojo de `ZeroGCBuffer` depende del directorio temporal de cada proceso; el consumidor falla en cerrado diciendo la causa y la restricción está documentada.
-- **Punto nuevo anotado en el plan, sin implementar:** P33 (el *harness* de `sfa_ai` no tiene ningún ejemplo ejecutable). El P32 (la medición de heap de `ex03`) está resuelto: `measure_hot_loop` agrupa por línea y `test_zero_gc_measurement_detects_a_step_that_retains_memory` fija que sabe fallar.
-- **Sello.** La revisión audita 31 puntos (P1 a P26, P28 a P32) y el P27 se cierra con el gate de Windows 11. El sello espera a la auditoría del P34 y a que el P33 se implemente o pase a otro plan.
+- **Pendientes trasladados:** lo que el plan 01 dejó abierto está en `docs/plans/02-arreglos-y-pendientes-del-plan-01.md` (12 puntos), entre ellos el ejemplo ejecutable del *harness* (antes P33) y el comando `python benchmarks/eval_workflows.py`, que hoy exige `PYTHONPATH=src:.`. El P32 (la medición de heap de `ex03`) está resuelto: `measure_hot_loop` agrupa por línea y `test_zero_gc_measurement_detects_a_step_that_retains_memory` fija que sabe fallar.
+- **Sello.** La revisión audita 31 puntos (P1 a P26, P28 a P32) y el P27 se cierra con el gate de Windows 11. El sello del plan 01 espera solo a la auditoría del P34.
