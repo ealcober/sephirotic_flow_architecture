@@ -2,7 +2,7 @@
 
 - **Fecha:** 2026-12-23
 - **Origen:** decisión del titular: todo lo que el [plan 01](01-plan-integracion-harness-loops-graphs.md) dejó abierto pasa a este plan, para que aquel pueda sellarse.
-- **Estado del documento:** ampliado el 2026-12-23: 20 puntos, los 20 en `AMPLIADO` y sin bloqueos. Cada punto trae su evidencia y sus cinco apartados; los tests nuevos van en `tests/test_plan_02.py` con el prefijo `test_pNN_`, salvo donde el punto nombre otro fichero.
+- **Estado del documento:** implementado el 2026-12-23: 20 puntos, los 20 en `IMPLEMENTADO` y sin bloqueos (informe en el §8). Cada punto trae su evidencia y sus cinco apartados; los tests nuevos van en `tests/test_plan_02.py` con el prefijo `test_pNN_`, salvo donde el punto nombre otro fichero.
 - **Reglas:** las del proyecto (`claude.md`, sección 1) y el invariante rector: Kéter, Jojmá y Biná actúan como una sola unidad y el flujo conserva la dirección del Tzimtzum.
 - **Evidencia medida:** sonda de solo lectura sobre `6410694` (Linux, Python 3.14); sus cuatro resultados se citan en los puntos P2, P6, P7 y P8. La evidencia de P1, P13 y P14 se midió sobre `7f200b9`, el commit del sello del plan 01.
 
@@ -53,7 +53,7 @@
   4. **Tests.** Nuevos: `test_readme_command_runs_as_written[…]` y `test_readme_verification_block_is_found`. Ninguno existente cambia. **Aceptación:** `pytest tests/test_readme_commands.py` pasa; y con la línea del README devuelta a `python benchmarks/eval_workflows.py`, falla.
   5. **Documentación.** README, tras el bloque de verificación: «`eval_workflows` runs as a module because it imports the `examples` package, which lives in the repository and not in the installed distribution.» `claude.md` §3, regla 4: «The README verification commands are executed as written by `tests/test_readme_commands.py`.»
   - **Cierre.** Verificado con tres ejecuciones bajo `PYTHONPATH=src`. Se cayó hacer el script ejecutable por ruta: pide un apaño de rutas de importación. No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P2. El paquete de aprobación de un grafo con varios sumideros cubre solo uno
 - **Evidencia:** `GraphRunResult.package` es `approval_package(self._order[-1])` ([graph.py:241](../../src/sfa/yetzirah/graph.py#L241)). Medido con un grafo `src → x`, `src → y`: el paquete es el de `y`, su linaje es `['src']` y el artefacto `x` no aparece, aunque el grafo termina `ACCEPTED` con los tres artefactos.
@@ -70,7 +70,7 @@
   4. **Tests.** En `tests/test_plan_02.py`: `test_p02_each_sink_gets_its_own_package` (dos sumideros, dos paquetes, cada uno con su linaje), `test_p02_single_package_is_refused_with_several_sinks` (el error nombra los sumideros) y `test_p02_single_sink_keeps_package`. Los tests existentes no cambian. **Aceptación:** `pytest tests/test_plan_02.py -k p02` pasa y la suite completa pasa.
   5. **Documentación.** README («Work Graphs», viñeta *Approval*) y `claude.md` Layer 3: «A graph with several sinks yields one `ApprovalPackage` per sink in `GraphRunResult.packages`; `package` is the single one and raises `GRAPH_MULTIPLE_SINKS` when there are several.»
   - **Cierre.** Verificado contra `graph.py:241` y con la sonda (paquete de `y`, linaje `['src']`). No se cayó nada. No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 ### 2.2 Caminos abiertos
 
@@ -88,7 +88,7 @@
   4. **Tests.** `test_p03_consumer_with_lock_dir_attaches_from_another_temp_dir` (un subproceso con otro `TMPDIR`/`TEMP`/`TMP` y el `lock_dir` del creador se adjunta y suma bajo el cerrojo) y `test_p03_wrong_lock_dir_fails_closed`. `test_p34_consumer_resolving_another_temp_dir_fails_closed` no cambia. **Aceptación:** `pytest tests/test_plan_02.py -k p03` pasa.
   5. **Documentación.** README (fila «Shared Memory IPC») y `claude.md` §3.3, tras la frase del directorio temporal: «…or pass the same `lock_dir` to the creator and to every consumer.»
   - **Cierre.** Verificado contra `engine.py:115` y el P34 del plan 01. No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P4. En Windows el cerrojo desiste a los 10 segundos; en POSIX espera sin límite
 - **Evidencia:** las ramas `win32` llaman a `msvcrt.locking(..., msvcrt.LK_LOCK, 1)` ([engine.py:141](../../src/sfa/yetzirah/engine.py#L141), [sinks.py:101](../../src/sfa/assiah/sinks.py#L101)) y las de POSIX a `fcntl.flock(..., LOCK_EX)`. Medido en Windows 11 con [`sonda_cerrojo.py`](02-sondas/sonda_cerrojo.py) ([salida](02-sondas/sonda_cerrojo_win11.out)): con el cerrojo retenido 12 segundos por otro proceso, `ipc_lock()` y `materialize()` lanzan `OSError: [Errno 36] Resource deadlock avoided` a los 9,1 s. Los tests de Windows del plan 01 mantienen el cerrojo microsegundos.
@@ -103,7 +103,7 @@
   4. **Tests.** `test_p04_waiter_gets_the_lock_when_the_holder_releases` (retención de 1 segundo, corre en las dos plataformas) y `test_p04_lock_outlasts_ten_seconds_on_windows` (retención de 12 segundos, solo en `win32`). **Aceptación:** en Windows 11, `python docs/plans/02-sondas/sonda_cerrojo.py 12` imprime «obtenido sin excepcion» en sus dos líneas, y `pytest tests/test_plan_02.py -k p04` pasa en las dos plataformas.
   5. **Documentación.** Ninguna si las dos plataformas quedan iguales: la frase «verified on Linux and on Windows 11» pasa a ser cierta también bajo contención larga.
   - **Cierre.** Verificado con la sonda en Linux (12,0 s, sin excepción) y en Windows 11 (`OSError` a los 9,1 s). La predicción se cumple. Queda el paso del titular tras implementar: repetir la sonda en Windows, que no bloquea.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P5. La rama de fallo en cerrado del aislamiento de red no tiene test
 - **Evidencia:** con `isolate_network=True`, si `os.unshare` falla el hijo escribe `SFA_NETWORK_NOT_ISOLATED` y sale con 125 ([sandbox.py:69](../../src/sfa_ai/sandbox.py#L69)). El §10 del plan 01 lo registra: «no hay forma portable de hacer fallar `os.unshare` sin privilegios». Ninguna mutación de `reversiones.py` toca esa rama.
@@ -118,7 +118,7 @@
   4. **Tests.** `test_p05_failed_network_isolation_stops_before_running_the_program`: exige `(success, returncode, stdout, stderr) == (False, 125, "", "SFA_NETWORK_NOT_ISOLATED")`. Mutación para la verificación por reversión: quitar el `sys.exit(125)` del *runner*. **Aceptación:** `pytest tests/test_plan_02.py -k p05` pasa en el host de desarrollo sin saltarse.
   5. **Documentación.** Ninguna: el comportamiento ya está descrito en README y `claude.md`.
   - **Cierre.** Verificado con la sonda. Se cayó «no hay forma portable de provocarlo». No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 ### 2.3 Defectos menores
 
@@ -135,7 +135,7 @@
   4. **Tests.** `test_p06_foreign_records_raise_integrity_error`, parametrizado con `{"x": 1}`, `no es json`, `[1, 2]` y `{"action": "a"}`. `test_p10_unknown_phase_in_the_log_is_an_integrity_error` no cambia. **Aceptación:** `pytest tests/test_plan_02.py -k p06` pasa.
   5. **Documentación.** `claude.md` Layer 4: «Any record that is not a valid action raises `WalIntegrityError`.»
   - **Cierre.** Verificado contra `sinks.py:347-348` y la sonda (`KeyError`, `JSONDecodeError`). No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P7. `rewinds` informa una ronda más de las que se hicieron cuando el grafo se agota
 - **Evidencia:** el contador se incrementa antes de comprobar la cota ([graph.py:178-179](../../src/sfa/yetzirah/graph.py#L178-L179)) y el estado `EXHAUSTED` se deduce de `rewinds > max_graph_rewinds` ([graph.py:230](../../src/sfa/yetzirah/graph.py#L230)). Medido con `max_graph_rewinds=2` y un verificador que siempre invalida: `rewinds == 3` y 3 ejecuciones del nodo invalidado.
@@ -153,7 +153,7 @@
   4. **Tests.** `test_p07_rewinds_never_exceed_the_bound`: con cota 2 y un verificador que siempre invalida, `rewinds == 2`, estado `EXHAUSTED` y 3 ejecuciones del nodo invalidado; con cota 0, `rewinds == 0`. `test_p15_rewinds_are_bounded` no cambia. **Aceptación:** `pytest tests/test_plan_02.py -k p07` pasa.
   5. **Documentación.** `claude.md` Layer 3: «`rewinds` counts the invalidations performed and never exceeds `max_graph_rewinds`.»
   - **Cierre.** Verificado contra `graph.py:178-179` y `:230`, y con la sonda (`rewinds == 3` con cota 2). No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P8. Cuando el grafo se detiene, los demás resultados de esa oleada no dejan traza
 - **Evidencia:** al primer resultado que detiene el grafo, el bucle sale ([graph.py:223](../../src/sfa/yetzirah/graph.py#L223)). Medido con dos nodos en la misma oleada, uno bloqueante: `executions == (('a', 1), ('b', 1))` y la traza tiene un solo registro, el de `a`. Es la restricción que anota el §14.4 del plan 01.
@@ -168,7 +168,7 @@
   4. **Tests.** Nuevo: `test_p08_every_execution_of_a_stopped_wave_is_traced` (dos nodos en la oleada, uno bloqueante: dos registros de traza, el artefacto de la hermana en `VALID`, el grafo en `LoopStatus.BLOCKED`, y tantos registros como ejecuciones). Cambian: `test_p14_executions_count_every_run_of_a_wave` (su aserción `artifacts == ()` pasa a esperar el artefacto de `b`) y `test_workflow_insufficient_evidence_blocks` (`versions` pasa de vacío a `challenge` en versión 1). **Aceptación:** `pytest tests/test_plan_02.py -k p08` pasa y la suite completa pasa.
   5. **Documentación.** `claude.md` Layer 3: «A wave is applied whole: every node execution is decided and traced, and the graph stops after the wave if any of its results blocks or fails.»
   - **Cierre.** Verificado contra `graph.py:223` y la sonda (2 ejecuciones, 1 registro). Se cayó dejarlo como restricción documentada. No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 ### 2.4 Documentales y mediciones
 
@@ -188,7 +188,7 @@
   4. **Tests.** En `tests/test_examples.py`: `test_ex08_gate_blocks_unapproved_source_and_run_state_resumes` (la primera corrida no converge y su estado guardado lleva el defecto `SOURCE_NOT_ALLOWED`; la segunda converge; una sola llamada llegó al *handler* en total; los dos estados leídos del WAL son iguales a los guardados). **Aceptación:** ese test pasa y `python examples/ex08_harness_tool_gate/main.py` termina con `exit=0`.
   5. **Documentación.** README: línea de `ex08` en la estructura del repositorio y en el bloque de verificación; viñeta *Harness* de «Work Graphs»: «`ex08` runs it end to end.» Informe 03 del plan 01: no se toca, está sellado.
   - **Cierre.** Verificado contra `reconciler.py:196-229` y la tabla de símbolos del informe 03. Se cayó ampliar `ex07`. No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P10. Los valores `xhigh` y `max` de `reasoning_effort` no se han verificado contra la API
 - **Evidencia:** `reasoning_effort: Literal["low", "medium", "high", "xhigh", "max"]` ([adapters.py:50](../../src/sfa_ai/adapters.py#L50), [adapters.py:290](../../src/sfa_ai/adapters.py#L290)). El titular confirmó el nombre del modelo (P29 del plan 01), no estos dos valores. Los tests usan un transporte simulado.
@@ -205,7 +205,7 @@
   4. **Tests.** Ninguno nuevo de unidad: el tipo lo comprueba mypy. **Aceptación:** `grep -c "xhigh" src/sfa_ai/adapters.py` devuelve 0, `grep -c 'Literal\["low", "medium", "high"\]' src/sfa_ai/adapters.py` devuelve 2, y el gate completo pasa.
   5. **Documentación.** `claude.md` (`adapters.py`): «`reasoning_effort` accepts `low`, `medium` and `high`.» El README no nombra esos valores.
   - **Cierre.** Verificado contra `adapters.py:50` y `:290`; ningún otro fichero de `src/`, `examples/`, `tests/` ni `benchmarks/` usa esos dos valores. Se cayó esperar a la medición: sin clave disponible, lo no verificado se retira. No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P11. El coste de la segunda validación del P4 no está medido
 - **Evidencia:** cuando `on_commit` devuelve un objeto distinto, Guevurá valida otra vez ([engine.py:483](../../src/sfa/yetzirah/engine.py#L483)). En el enjambre ocurre en cada commit, porque `_record_approved_plan` devuelve un estado nuevo. El §10 del plan 01: «se contaron 3 revalidaciones en los escenarios; no se midió su tiempo».
@@ -220,7 +220,7 @@
   4. **Tests.** Ninguno. **Aceptación:** `PYTHONPATH=src python docs/plans/02-sondas/sonda_local.py` imprime la línea `[P11]`, y `grep -c "second Guevura pass" claude.md` devuelve 1.
   5. **Documentación.** `claude.md` (`reconciler.py`): «In `SwarmOrchestrator` every commit costs a second Guevura pass, because `on_commit` returns a new state: about 0.2 ms for a two-step plan.»
   - **Cierre.** Verificado con la sonda. Se cayó la predicción de «decenas de microsegundos»: son cientos, y aun así por debajo del umbral. No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P12. Windows está medido en una sola máquina y con una sola versión de Python
 - **Evidencia:** las tres corridas de [`gate-win11.out`](01-sondas/gate-win11.out) son de Windows 11 10.0.26300 con Python 3.13.14. El proyecto declara Python 3.12+ y en Linux se verifica con 3.12 y 3.14.
@@ -236,7 +236,7 @@
   4. **Tests.** Ninguno nuevo. **Aceptación:** `grep -c "Windows 11 (Python 3.13)" README.md claude.md` devuelve 1 en cada fichero.
   5. **Documentación.** README (plataformas) y `claude.md` §3.5: «The WAL and `ZeroGCBuffer` are verified on Linux (Python 3.12 and 3.14) and on Windows 11 (Python 3.13).»
   - **Cierre.** Verificado contra `pyproject.toml:10` y la cabecera de `gate-win11.out`. Se cayó medir 3.12 y 3.14 en Windows: la máquina no los tiene. No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 ### 2.5 Presentación y publicación
 
@@ -289,7 +289,7 @@
      - **Aceptación:** `pytest tests/test_diagrams.py` pasa.
   5. **Documentación.** Es el propio punto, más una línea en la estructura del repositorio del README: `docs/diagrams/` «Tree of Life diagrams, generated from the axioms by `build_diagrams.py`».
   - **Cierre.** Verificado contra `README.md:50-94`, `axioms.py` y la carpeta vacía `docs/diagrams/`. Queda para el repaso del titular la tabla de nombres hebreos y colores (§5), que no bloquea.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P14. El repositorio es privado y no ha pasado un control de publicación
 - **Evidencia (medida el 2026-12-23):**
@@ -311,22 +311,22 @@
      - **`SECURITY.md` y `CONTRIBUTING.md`.** Las reglas del proyecto solo admiten en la raíz el README y los ficheros de instrucciones. Recomendación: una sección «Security» en el README que remita al aviso privado de vulnerabilidades de GitHub, y ningún fichero nuevo.
      - **Decisión del titular (2026-12-23):** de acuerdo con las cuatro recomendaciones: se aceptan los correos del historial, se sustituye el nombre de usuario por `<user>`, GitHub lleva la descripción de `pyproject.toml` sin el *topic* `category-theory`, y la política de seguridad va en una sección del README. Sin bloqueos.
   3. **Implementación.**
-     - `docs/plans/02-sondas/control_publicacion.py` (solo lectura), que comprueba y termina con código 0 solo si todo pasa:
+     - `docs/plans/02-sondas/control_publicacion.py` (solo lectura), que comprueba y termina con código 0 solo si todo pasa. Tiene tres modos: sin argumentos comprueba el estado final; `--pre-commit` omite las comprobaciones de estado de git, para ejecutarlo antes del commit; `--release` añade la de la etiqueta:
        1. Secretos: los patrones de claves, sin coincidencias en el árbol ni en `git log --all -p`.
        2. Datos personales: ninguna ruta de usuario (`/home/…`, `/media/…`, `C:\Users\…`) en ficheros versionados.
        3. Árbol: ningún `__pycache__`, `egg-info` ni fichero de más de 1 MB; el único binario es el whitepaper.
        4. Completitud: existen `LICENSE`, `CITATION.cff` y `README.md`; la versión coincide en `pyproject.toml`, `CITATION.cff`, README y `claude.md`; cada enlace relativo de README y `docs/` apunta a un fichero que existe.
-       5. Integridad: árbol limpio, `origin/main` igual a `HEAD`, y una etiqueta `v<versión>` que apunta a `HEAD`.
+       5. Integridad: árbol limpio y `origin/main` igual a `HEAD`; con `--release`, una etiqueta `v<versión>` que apunta a `HEAD`.
      - La salida se guarda en `docs/plans/02-sondas/control_publicacion.out`.
-     - En `docs/plans/01-sondas/gate-win11.out`, el nombre de usuario de las 2 rutas `C:\Users\…` pasa a `<user>`, y una línea de cabecera lo dice.
+     - En `docs/plans/01-sondas/gate-win11.out`, el nombre de usuario de las 2 rutas `C:\Users\…` pasa a `<user>`, y una línea de cabecera lo dice. Las tres versiones anteriores de ese fichero (commits `dd9e8a3`, `c7a556d` y `ea5450c`) conservan el nombre en el historial: quitarlo de ahí exigiría reescribirlo, igual que los correos.
      - `gh repo edit --description "<descripción de pyproject.toml>" --remove-topic category-theory`, aprobado por el titular.
      - Sección «Security» en el README: «Report vulnerabilities through GitHub's private vulnerability reporting. The guards are defense in depth: the database role and the deployment sandbox are the enforcement boundaries.»
      - Se crea la etiqueta anotada `v1.2.0` sobre el commit del sello de este plan y se publica, con el visto bueno del titular.
      - Lo último, y solo el titular: cambiar la visibilidad del repositorio y activar en GitHub la detección de secretos y la protección de *push*.
-  4. **Tests.** Ninguno de unidad: el control es el test. **Aceptación:** con el gate en verde en Linux y en Windows, `python docs/plans/02-sondas/control_publicacion.py` termina con `exit=0`.
+  4. **Tests.** Ninguno de unidad: el control es el test. **Aceptación:** con el gate en verde en Linux y en Windows, `python docs/plans/02-sondas/control_publicacion.py` termina con `exit=0` tras el commit y el push; y, con la etiqueta creada, también con `--release`.
   5. **Documentación.** README: la sección «Security» y, en la estructura del repositorio, una nota de que los planes y auditorías de `docs/` están en español.
   - **Cierre.** Verificado con las mediciones del 2026-12-23 que recoge la evidencia del punto. Queda para el final lo que solo hace el titular: aprobar la etiqueta y cambiar la visibilidad.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 ### 2.6 Hallazgos de un informe externo sobre la v1.2.0 (2026-12-23)
 
@@ -348,7 +348,7 @@ El titular aportó un informe externo con cinco huecos. Los cinco se midieron co
   4. **Tests.** `test_p15_final_plan_with_denied_tool_does_not_converge`, `test_p15_non_recoverable_failure_stops_the_remaining_turns` (presupuesto agotado) y `test_p15_recoverable_failure_lets_the_loop_continue`. Cambian los tests del plan 01 que pasan `gate.execute`. **Aceptación:** `pytest tests/test_plan_02.py -k p15` pasa y la suite completa pasa.
   5. **Documentación.** `claude.md` (`reconciler.py`): «A tool failure never converges a turn, and a non-recoverable one ends the observation loop.» README (viñeta *Harness*): «Pass `gate.invoke` as the tool executor.»
   - **Cierre.** Verificado con la sonda (bloque G1). No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P16. Un identificador entrecomillado que es palabra reservada salta la lista de tablas del guard SQL
 - **Evidencia:** `check_plan` quita las comillas antes de extraer las tablas ([guardrails.py:1113](../../src/sfa_ai/guardrails.py#L1113)) y `_extract_referenced_tables` trata cualquier token igual a una palabra de `CLAUSE_BREAKERS` como fin de la cláusula `FROM` ([guardrails.py:1078](../../src/sfa_ai/guardrails.py#L1078)); además toma por `JOIN` cualquier token que termine en `join` ([guardrails.py:1072](../../src/sfa_ai/guardrails.py#L1072)). Medido con `allowed_tables={"users"}`: el guard acepta `SELECT secrets.secret FROM users AS "where", secrets` y `SELECT secret_amount FROM "order"`, y SQLite las ejecuta devolviendo `[('S',)]` y `[(99,)]`. En sentido contrario, rechaza `SELECT last_join, id FROM users` con `FORBIDDEN_SQL_TABLE: 'id'`.
@@ -363,7 +363,7 @@ El titular aportó un informe externo con cinco huecos. Los cinco se midieron co
   4. **Tests.** `test_p16_quoted_reserved_words_do_not_end_the_from_clause` (los dos vectores, cada uno ejecutado antes en SQLite en memoria para comprobar que lee la tabla prohibida), `test_p16_column_ending_in_join_is_accepted`, `test_p16_quoted_allowed_table_is_accepted` y `test_p16_quoted_table_with_other_case_is_rejected`. Los vectores nuevos se añaden a `sonda_sql_motores.py`. **Aceptación:** `pytest tests/test_plan_02.py -k p16` pasa, `pytest tests -k "sql or p28"` pasa, y la sonda de motores termina con «vectores que un motor lee y el guard acepta: 0».
   5. **Documentación.** README (fila «Database Boundary») y `claude.md` (`guardrails.py`): «Quoted identifiers are never read as keywords; a quoted table name is compared exactly against `allowed_tables`.»
   - **Cierre.** Verificado con la sonda (bloque G4) contra SQLite. Queda para la implementación repetir la sonda en PostgreSQL y MySQL.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P17. Dos verificadores de la misma oleada que invalidan al mismo ancestro hacen oscilar el grafo
 - **Evidencia:** al aplicar el primero, el ancestro pasa a `NEEDS_REVALIDATION` y el resultado del segundo se descarta por entradas obsoletas; al aceptar la nueva versión del ancestro se borran sus órdenes de trabajo, y la siguiente invalidación las sustituye en vez de sumarlas ([graph.py](../../src/sfa/yetzirah/graph.py), `_apply`). Medido con dos verificadores y dos defectos distintos sobre `discover`: `EXHAUSTED` con cota 2 (3 rondas) y también con cota 8 (9 rondas).
@@ -378,7 +378,7 @@ El titular aportó un informe externo con cinco huecos. Los cinco se midieron co
   4. **Tests.** `test_p17_parallel_verifiers_converge` (el grafo de la sonda termina `ACCEPTED` con `rewinds == 1` y 2 ejecuciones de `discover`) y `test_p17_work_orders_accumulate_across_rounds` (dos verificadores en oleadas distintas). **Aceptación:** `pytest tests/test_plan_02.py -k p17` pasa.
   5. **Documentación.** `claude.md` Layer 3: «Work orders for a node accumulate for the whole run, and invalidations of the same ancestor raised in one wave share a single rewind.»
   - **Cierre.** Verificado con la sonda (bloque G2). No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P18. `produces` con un genérico tumba el grafo, y el hash de un artefacto depende del proceso
 - **Evidencia:** `_apply` hace `isinstance(result.payload, node.produces)` fuera de cualquier captura. Medido: con `produces=tuple[str, ...]`, `run()` lanza `TypeError: isinstance() argument 2 cannot be a parameterized generic`. El hash del artefacto es `sha256(repr(payload))`, con un comentario `ponytail:` que ya nombra el límite; medido: el mismo `frozenset` da 3 hashes distintos con 3 valores de `PYTHONHASHSEED`.
@@ -393,7 +393,7 @@ El titular aportó un informe externo con cinco huecos. Los cinco se midieron co
   4. **Tests.** `test_p18_generic_produces_is_rejected_at_construction`, `test_p18_artifact_hash_is_stable_across_processes` (dos subprocesos con distinto `PYTHONHASHSEED`) y `test_p18_non_canonical_payload_becomes_defect`. **Aceptación:** `pytest tests/test_plan_02.py -k p18` pasa y los ejemplos siguen en `exit=0`.
   5. **Documentación.** `claude.md` Layer 3: «`produces` must be a class; artifact hashes use a canonical form of the payload and are stable across processes. A finished runtime re-runs only what `invalidate()` marks.»
   - **Cierre.** Verificado con la sonda (bloques G3a, G3b y G3c). No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P19. El README no dice para qué sirve la arquitectura
 - **Evidencia:** el README describe garantías, capas y ejemplos, y ninguna sección dice en qué problemas encaja. El informe externo propone seis aplicaciones con agentes y cuatro sin ellos. Contrastadas contra el código: cada mecanismo que citan existe, pero varias frases prometen más de lo medido («cero citas inventadas», «cubre casi de forma nativa» el Reglamento Europeo de IA, SOC2 e ISO 42001, «evitando picos de latencia»).
@@ -423,7 +423,7 @@ El titular aportó un informe externo con cinco huecos. Los cinco se midieron co
   4. **Tests.** El test del P1 ya ejecuta los ejemplos citados. Se añade a `tests/test_readme_commands.py` `test_readme_examples_exist`: cada `exNN` nombrado en el README existe en `examples/`. **Aceptación:** ese test pasa y `grep -c -i "EU AI Act\|SOC2\|ISO 42001\|zero hallucination" README.md` devuelve 0.
   5. **Documentación.** Es el propio punto.
   - **Cierre.** Verificado contra los ejemplos y los símbolos de cada fila. Se cayeron las frases de cumplimiento normativo y los alcances de producto. No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 #### P20. Nadie hace cumplir `require_human_approval`
 - **Evidencia:** el único uso del campo fuera de su definición es copiarlo al paquete ([graph.py:259](../../src/sfa/yetzirah/graph.py#L259)). `ex07` declara `require_human_approval=True` y publica el paquete en la misma llamada, sin aprobación de nadie.
@@ -438,7 +438,7 @@ El titular aportó un informe externo con cinco huecos. Los cinco se midieron co
   4. **Tests.** En `tests/test_examples.py`: `test_ex07_publication_requires_approval`. **Aceptación:** ese test pasa y `python -m benchmarks.eval_workflows` termina con `exit=0`.
   5. **Documentación.** README («Work Graphs», viñeta *Approval*) y `claude.md` Layer 2: «`requires_human_approval` travels in the package; the code that runs the effect enforces it.»
   - **Cierre.** Verificado con `grep` sobre `src/` y la lectura de `ex07`. No queda nada abierto.
-- **Estado:** AMPLIADO
+- **Estado:** IMPLEMENTADO
 
 ---
 
@@ -483,6 +483,7 @@ Heredadas del §10 del plan 01. No tienen punto porque dependen de entornos que 
 - Windows con Python 3.12 y 3.14: la máquina de medición solo tiene la 3.13 (P12). Lo resolvería repetir el gate con esos intérpretes.
 - Los valores `xhigh` y `max` de `reasoning_effort` (P10): retirados sin medir. Lo resolvería `sonda_reasoning_effort.py` con una clave.
 - Que el bucle con `LK_NBLCK` del P4 espere en Windows lo mismo que `flock` en Linux: está escrito desde Linux y lo resolverá repetir `sonda_cerrojo.py` en Windows tras la implementación.
+- El gate de Windows 11 sobre el código de este plan: la última medición es anterior. Lo resolverá repetir el protocolo del P27 del plan 01 sobre el commit de implementación.
 
 - La tabla de nombres hebreos, colores (escala de la Reina) y planetas del P13 procede del conocimiento del agente, no del repositorio. La resuelve el repaso del titular antes de implementar.
 - El P16 está medido contra SQLite; en PostgreSQL y MySQL lo resolverá repetir `sonda_sql_motores.py` con los vectores nuevos.
@@ -504,3 +505,49 @@ Ninguno. Los cuatro que dejó la ampliación se resolvieron el 2026-12-23:
 | P10 | Decisión del titular: se retiran `xhigh` y `max` hasta poder medirlos |
 | P12 | Decisión del titular: se cierra con Windows verificado en Python 3.13 |
 | P14 | Decisión del titular: de acuerdo con las cuatro recomendaciones de publicación |
+
+---
+
+## 7. Afirmaciones que se cayeron al implementar
+
+- **«MySQL ejecuta un alias entrecomillado con comillas dobles que es palabra reservada»** (predicción del P16 al ampliar la sonda de motores). Falso: MySQL 8.0.46 rechaza `users AS "where"` y `users AS "order"`; PostgreSQL 16.16 los ejecuta, y MySQL ejecuta la variante con acentos graves. El guard bloquea los tres ([`sonda_sql_motores.out`](02-sondas/sonda_sql_motores.out): 0 vectores aceptados).
+- **«El control de publicación tiene un solo modo»** (P14). La etiqueta va sobre el commit del sello, que todavía no existe al implementar, y el árbol no está limpio antes del commit. El control tiene tres modos.
+- **«Sustituir el nombre de usuario lo quita del repositorio»** (P14). Lo quita del árbol; tres commits anteriores lo conservan en el historial.
+- **«Las mutaciones del plan 01 siguen valiendo tal cual»**. Cuatro abortaban porque el texto que mutaban cambió con P7, P8 y P17; el arnés se puso al día y se amplió con 21 mutaciones de este plan.
+- **«`\\bex(\\d\\d)\\b` encuentra todos los ejemplos del README»** (primera versión de `test_readme_examples_exist`, del agente). No encuentra `ex05_gpt61…`, porque el guion bajo es carácter de palabra. Lección: un extractor se prueba contra la lista que se espera, no contra «al menos uno».
+
+---
+
+## 8. Informe de implementación (2026-12-23)
+
+Ejecución de `challenge-implementar` en el orden del §4, sobre `main`, en un único commit. Línea base: 238 tests, mypy y ruff limpios. Cierre: **290 tests** en Python 3.14 y 3.12 (1 saltado en Linux: el que mide los 12 segundos del cerrojo en Windows), mypy sin errores en 52 ficheros, ruff limpio, los 8 ejemplos y los 2 benchmarks con `exit=0`. Verificación por reversión: 103 mutaciones sobre una copia exportada del índice, 103 detectadas ([`reversiones.out`](02-sondas/reversiones.out)).
+
+| Punto | Qué hace ahora | Cifra medida | Ficheros | Test que lo fija |
+| :-- | :-- | :-- | :-- | :-- |
+| P16 | Un identificador entrecomillado nunca se lee como palabra clave; `JOIN` es un conjunto cerrado | 0 vectores aceptados en PostgreSQL 16.16, MySQL 8.0.46 y SQLite | `guardrails.py`, `sonda_sql_motores.py` | `test_p16_*` (7) |
+| P15 | Un fallo de herramienta no converge un turno; uno no recuperable termina el bucle | El plan `FINAL` con fuente prohibida devuelve `False` | `harness.py`, `reconciler.py` | `test_p15_*` (3) |
+| P1 | Un test ejecuta los comandos del README tal como están escritos | 10 comandos, `exit=0` | `tests/test_readme_commands.py` | `test_readme_command_runs_as_written` (10), `test_readme_verification_block_is_found` |
+| P2 | Un paquete de aprobación por sumidero | 2 sumideros, 2 paquetes | `graph.py` | `test_p02_*` (3) |
+| P17 | Las órdenes de trabajo se acumulan; invalidaciones de la misma oleada comparten ronda | Dos verificadores: `ACCEPTED` con 1 ronda | `graph.py` | `test_p17_*` (2) |
+| P7 | `rewinds` cuenta las invalidaciones hechas | Con cota 2, `rewinds == 2` | `graph.py` | `test_p07_*` (2) |
+| P8 | La oleada se aplica entera: cada ejecución queda trazada | 3 ejecuciones, 3 registros | `graph.py` | `test_p08_*` (1) |
+| P18 | `produces` se valida al construir; el hash usa una forma canónica | 1 hash con 3 semillas distintas | `graph.py` | `test_p18_*` (3) |
+| P5 | El fallo en cerrado del aislamiento de red tiene test | Código 125, programa sin ejecutar | `tests/test_plan_02.py` | `test_p05_*` (1) |
+| P6 | Cualquier registro inválido del log da `WalIntegrityError` | 5 formas de registro | `sinks.py` | `test_p06_*` (5) |
+| P20 | `ex07` no publica sin aprobador | `PermissionError` y 0 efectos | `ex07`, `eval_workflows.py` | `test_ex07_publication_requires_approval` |
+| P9 | `ex08`: puerta de herramientas y estado de la corrida en un WAL | 1 llamada llegó al *handler* de 2 corridas | `examples/ex08_harness_tool_gate/` | `test_ex08_gate_blocks_unapproved_source_and_run_state_resumes` |
+| P11 | El coste de la segunda validación está escrito | 229 µs | `claude.md` | Aceptación por `grep` |
+| P3 | `ZeroGCBuffer` admite `lock_dir` | Un consumidor con otro temporal suma bajo el cerrojo | `engine.py` | `test_p03_*` (2) |
+| P4 | En Windows el cerrojo se sondea hasta obtenerlo | En Linux, 1,0 s de espera con 1 s de retención | `engine.py`, `sinks.py` | `test_p04_*` (2; uno solo en Windows) |
+| P10 | `reasoning_effort` admite `low`, `medium` y `high` | `grep -c xhigh`: 0 | `adapters.py` | Aceptación por `grep` |
+| P12 | La frase de plataformas nombra las versiones medidas | — | `README.md`, `claude.md` | Aceptación por `grep` |
+| P19 | Sección «Where It Fits», con cada aplicación ligada a su mecanismo y su ejemplo | 10 aplicaciones; 0 afirmaciones de cumplimiento normativo | `README.md` | `test_readme_examples_exist` |
+| P13 | Tres SVG generados desde los axiomas y empotrados en el README | 10 nodos, 11 pares y 4 capas en cada uno | `docs/diagrams/`, `README.md` | `tests/test_diagrams.py` (8) |
+| P14 | Control de publicación ejecutable; usuario de Windows fuera del árbol; descripción de GitHub alineada; sección de seguridad | 14 comprobaciones, 0 fallidas | `control_publicacion.py`, `gate-win11.out`, `README.md` | El propio control |
+
+**Qué queda abierto.**
+
+- **Windows, pasos del titular:** repetir `sonda_cerrojo.py` (P4) y el protocolo del gate sobre el commit de implementación. Hasta entonces, lo que este plan cambia en las ramas `win32` está sin ejecutar (§5).
+- **Publicación, pasos del titular (P14):** aprobar la etiqueta `v1.2.0` sobre el commit del sello y cambiar la visibilidad.
+- **Historial:** el nombre de usuario de Windows y los dos correos siguen en commits anteriores.
+- **Sin bloqueos.** El plan se cierra con `/challenge-revision` sobre este commit.

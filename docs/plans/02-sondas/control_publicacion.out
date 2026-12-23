@@ -1,0 +1,17 @@
+control de publicacion | modo: --pre-commit | ficheros versionados: 108
+[OK] secretos en el arbol (patrones)
+[OK] secretos en el historial (patrones)
+[OK] rutas de usuario en ficheros versionados
+[OK] sin caches ni metadatos de empaquetado versionados
+[OK] ningun fichero de mas de 1 MiB
+[OK] el unico binario es el whitepaper: docs/paper/SFA_English_Whitepaper_v1.2.0.docx
+[OK] existe LICENSE
+[OK] existe CITATION.cff
+[OK] existe README.md
+[OK] existe pyproject.toml
+[OK] version en CITATION.cff: 1.2.0
+[OK] version en README (cita BibTeX): 1.2.0
+[OK] version en claude.md: 1.2.0
+[OK] enlaces relativos de los .md
+
+comprobaciones fallidas: 0

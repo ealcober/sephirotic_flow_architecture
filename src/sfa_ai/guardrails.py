@@ -855,7 +855,9 @@ class SqlReadOnlyGuard:
         r"\b(PG_SHADOW|PG_AUTHID|PG_ROLES|PG_USER|PG_HBA_FILE_RULES|PG_FILE_SETTINGS|PG_SETTINGS|SQLITE_MASTER|SQLITE_SCHEMA|SQLITE_TEMP_MASTER|PG_READ_FILE|PG_READ_BINARY_FILE|PG_LS_\w+|PG_STAT_\w+|PG_ADVISORY_\w+|PG_TRY_ADVISORY_\w+|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_RELOAD_CONF|PG_ROTATE_LOGFILE|PG_CREATE_RESTORE_POINT|PG_SWITCH_WAL|PG_START_BACKUP|PG_STOP_BACKUP|PG_SLEEP|SLEEP|BENCHMARK|RANDOMBLOB|ZEROBLOB|GENERATE_SERIES|REPEAT|LPAD|RPAD|DBMS_LOCK|LOAD_EXTENSION|DBLINK|DBLINK_\w+|LO_IMPORT|LO_EXPORT|LO_UNLINK|LO_GET|LO_PUT|LO_FROM_BYTEA|LOAD_FILE|QUERY_TO_XML|XMLTABLE)\b",
         re.IGNORECASE,
     )
-    QUALIFIED_DOT_PATTERN = re.compile(r"(?<=[A-Za-z0-9_$])\s*\.\s*(?=[A-Za-z_])")
+    # Marca de un identificador que venia entrecomillado: nunca se lee como palabra clave.
+    QUOTED_MARK = "\x00"
+    QUALIFIED_DOT_PATTERN = re.compile(r"(?<=[A-Za-z0-9_$])\s*\.\s*(?=[A-Za-z_\x00])")
     # Statement-level keywords that can legitimately be unquoted column names (e.g. SELECT set, call FROM t)
     STATEMENT_START_FORBIDDEN = re.compile(
         r"^\s*(EXPLAIN|ANALYZE|SET|CALL|DO|LOAD|HANDLER|LOCK|UNLOCK|VACUUM|REINDEX|CLUSTER|REFRESH)\b",
@@ -867,7 +869,9 @@ class SqlReadOnlyGuard:
     )
     # El ambito lexico de CTEs se rastrea por nivel de parentesis en _extract_referenced_tables.
     # Maquina de estados de la clausula FROM: tokens tras el lexer (literales -> '', ids sin comillas).
-    TOKEN_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_.$]*|''|[(),;]|\S")
+    TOKEN_PATTERN = re.compile(r"[A-Za-z_\x00][A-Za-z0-9_.$\x00]*|''|[(),;]|\S")
+    # Conjunto cerrado: un nombre que termina en "join" (last_join) no abre una clausula.
+    JOIN_WORDS = frozenset({"join", "straight_join"})
     FROM_MODIFIERS = frozenset(
         {"natural", "left", "right", "full", "inner", "outer", "cross", "lateral", "only", "as", "on", "using"}
     )
@@ -926,7 +930,13 @@ class SqlReadOnlyGuard:
         raw_query: str,
         allow_backslash: bool = False,
     ) -> tuple[str | None, str | None, str | None]:
-        """Devuelve (sql_sin_literales_ni_quoted_ids, sql_con_quoted_ids_desentrecomillados, error)."""
+        """Devuelve (sql_sin_literales_ni_quoted_ids, sql_con_quoted_ids_marcados, error).
+
+        En la segunda salida cada identificador entrecomillado va sin comillas y precedido de
+        `QUOTED_MARK`: conserva su nombre para la lista de tablas y no pasa por palabra clave.
+        """
+        if cls.QUOTED_MARK in raw_query:
+            return None, None, "FORBIDDEN_CONTROL_CHARACTER"
         if "/*!" in raw_query:
             return None, None, "FORBIDDEN_EXECUTABLE_SQL_COMMENT"
         if cls.DOLLAR_QUOTE_PATTERN.search(raw_query):
@@ -985,7 +995,7 @@ class SqlReadOnlyGuard:
                 unquoted = "".join(ident_chars).strip()
                 if not re.match(r"^[A-Za-z_][A-Za-z0-9_.]*$", unquoted):
                     return None, None, "FORBIDDEN_COMPLEX_QUOTED_IDENTIFIER"
-                table_scan_out.append(unquoted)
+                table_scan_out.append(cls.QUOTED_MARK + unquoted)
                 continue
 
             # '#' es comentario en MySQL y XOR en PostgreSQL: ambiguo, se rechaza.
@@ -1035,7 +1045,12 @@ class SqlReadOnlyGuard:
         prev = ""
         for tok in cls.TOKEN_PATTERN.findall(unquoted_sql):
             frame = stack[-1]
-            low = tok.lower()
+            # Un token con marca viene de un identificador entrecomillado: es un nombre, no una
+            # palabra clave, aunque se escriba "where" u "order".
+            quoted = cls.QUOTED_MARK in tok
+            name = tok.replace(cls.QUOTED_MARK, "")
+            low = name.lower()
+            keyword = "" if quoted else low
             if tok == "(":
                 is_cte_body = frame.pending_cte is not None and prev in {"as", "materialized"}
                 closing = frame.pending_cte if is_cte_body else None
@@ -1061,33 +1076,33 @@ class SqlReadOnlyGuard:
                     frame.expect_cte_name = True
                 else:
                     frame.expect_table = frame.in_from
-            elif low == "with" and prev in {"", "("}:
+            elif keyword == "with" and prev in {"", "("}:
                 frame.in_with = True
                 frame.expect_cte_name = True
                 frame.in_from = False
                 frame.expect_table = False
-            elif frame.expect_cte_name and re.match(r"^[A-Za-z_]", tok):
+            elif frame.expect_cte_name and re.match(r"^[A-Za-z_]", name):
                 frame.pending_cte = low
                 frame.expect_cte_name = False
-            elif (low == "from" or low.endswith("join")) and frame.from_allowed:
+            elif (keyword == "from" or keyword in cls.JOIN_WORDS) and frame.from_allowed:
                 frame.in_from = True
                 frame.expect_table = True
-            elif low in cls.FROM_MODIFIERS:
-                if low in {"on", "using"}:
+            elif keyword in cls.FROM_MODIFIERS:
+                if keyword in {"on", "using"}:
                     frame.expect_table = False
-            elif low in cls.CLAUSE_BREAKERS:
-                if low == "select":
+            elif keyword in cls.CLAUSE_BREAKERS:
+                if keyword == "select":
                     frame.in_with = False
                     frame.expect_cte_name = False
                     frame.pending_cte = None
                 frame.in_from = False
                 frame.expect_table = False
-            elif frame.expect_table and re.match(r"^[A-Za-z_]", tok):
+            elif frame.expect_table and re.match(r"^[A-Za-z_]", name):
                 relation_count += 1
                 if "." in tok or low not in frame.active_ctes:
                     tables.append(tok)
                 frame.expect_table = False
-            prev = low
+            prev = cls.QUOTED_MARK if quoted else low
         return tables, relation_count
 
     def check_plan(self, plan: AgentPlan) -> list[str]:
@@ -1110,7 +1125,8 @@ class SqlReadOnlyGuard:
             unquoted_trimmed = (
                 unquoted_sql[:-1].strip() if unquoted_sql.endswith(";") else unquoted_sql
             )
-            unquoted_clean = self.QUALIFIED_DOT_PATTERN.sub(".", unquoted_trimmed)
+            marked_clean = self.QUALIFIED_DOT_PATTERN.sub(".", unquoted_trimmed)
+            unquoted_clean = marked_clean.replace(self.QUOTED_MARK, "")
             if ";" in without_trailing:
                 errors.append(f"STEP[{idx}] FORBIDDEN_MULTI_STATEMENT_SQL")
                 continue
@@ -1162,7 +1178,7 @@ class SqlReadOnlyGuard:
             if fn_rejected:
                 continue
 
-            referenced, relation_count = self._extract_referenced_tables(unquoted_clean)
+            referenced, relation_count = self._extract_referenced_tables(marked_clean)
             if relation_count > self._max_tables:
                 errors.append(
                     f"STEP[{idx}] FORBIDDEN_EXCESSIVE_TABLE_JOINS: {relation_count} > {self._max_tables}"
@@ -1171,9 +1187,12 @@ class SqlReadOnlyGuard:
 
             if self._allowed_tables is not None:
                 for tbl in referenced:
-                    if tbl.lower() not in self._allowed_tables:
+                    table = tbl.replace(self.QUOTED_MARK, "")
+                    # Un nombre entrecomillado distingue mayusculas: se compara tal cual.
+                    known = table if self.QUOTED_MARK in tbl else table.lower()
+                    if known not in self._allowed_tables:
                         errors.append(
-                            f"STEP[{idx}] FORBIDDEN_SQL_TABLE: '{tbl}'"
+                            f"STEP[{idx}] FORBIDDEN_SQL_TABLE: '{table}'"
                         )
         return errors
 

@@ -24,6 +24,30 @@ Implemented exclusively on top of the **Python standard library**, SFA provides 
 
 ---
 
+## Where It Fits
+
+SFA is a control plane, not a model: it decides what may run, checks what was produced and records what happened. Each line names the mechanism, the example that runs it, and what stays with whoever deploys it.
+
+**With LLM agents**
+
+- **Research and due diligence with checkable citations.** A `RunContract` fixes the corpus, parallel branches gather evidence for and against, Guevura rejects any claim without an approved source, and a verifier invalidates only the branch with stale sources. *Example:* `ex07`. *Yours:* the corpus and the freshness rule.
+- **Accounting and ERP automation under symbolic invariants.** The model proposes entries, Guevura enforces domain rules (double entry balanced to zero), Shin returns the exact imbalance, and the write-ahead log persists the approved batch. *Example:* `ex06`. *Yours:* the accounting rules and the ERP adapter.
+- **Governed text-to-SQL analytics.** Guards filter every SQL query and every Python step before execution, the sandbox runs the approved code, and tool output returns as untrusted data. *Example:* `ex02` (the guards). *Yours:* a `READ ONLY` database role with `statement_timeout`: it is the enforcement boundary, and the SQL guard is defense in depth.
+- **Module-by-module code migration.** Agent nodes propose patches and deterministic nodes run the compiler or the type checker; an integration failure invalidates only the module responsible. *Example:* none yet; the mechanism is the one `ex07` runs. *Yours:* the verifiers.
+- **Incident remediation behind a human gate.** Read-only branches collect evidence, a node proposes the action, the `ApprovalPackage` carries its lineage and `requires_human_approval`, and `IdempotentActionLog` runs the action at most once. *Example:* `ex07`, whose `publish` refuses without an approver. *Yours:* who approves and how.
+- **Case review with an audit trail.** Missing data stops the run as `blocked` instead of being invented, disagreements travel as `limitations`, and every decision is a `DecisionTraceRecord`. *Example:* `benchmarks/eval_workflows.py`. *Yours:* storing the trace.
+
+**Without agents**
+
+- **Incremental data pipelines.** `SephiroticGraphRuntime` versions each artifact and re-runs only the branch a downstream check invalidates. *Example:* `ex07`. *Yours:* persisting graph state across restarts; the runtime lives in one process.
+- **Fixed-step loops and local telemetry.** `ZeroGCBuffer` shares typed memory across processes with `ipc_lock()` and allocates 0 bytes in the hot loop. *Example:* `ex03` and `benchmarks/bench_zero_gc.py`. *Yours:* timing guarantees; the benchmark measures allocations, not latency.
+- **Embedded transactional state.** `SephiroticEngine` (versioned OCC, undo and redo) over the hash-chained `WriteAheadLogSink`. *Example:* `ex04`. *Yours:* a single host, where every writer of a log uses `WriteAheadLogSink`.
+- **Critical configuration and state machines.** Every change passes its validators before it is published, readers observe only materialized states, and `undo()` restores the previous one. *Example:* `ex01`. *Yours:* the validators.
+
+**Limits.** One host, no distributed consensus, no real-time guarantees and no regulatory certification.
+
+---
+
 ## Macro-Architecture: The 4 Concentric Layers (*Olamot*)
 
 The codebase enforces an inward **Dependency Rule**: outer layers depend on inner layers, while inner layers never import or depend on outer layers (verified via AST inspection in `tests/test_architecture.py`).
@@ -41,57 +65,21 @@ The codebase enforces an inward **Dependency Rule**: outer layers depend on inne
 
 The system defines **10 canonical node indices `0..9`** connected by **11 canonical pairs (11 undirected edges, 22 directed arcs)**. **Daát** (*The Abyss*) is not an eleventh node: it is an **ephemeral transversal context bus** (`contextvars.ContextVar`) initialized at the start of `SephiroticEngine.dispatch_outcome()`, used to pass thread/coroutine-isolated metadata and host the **Shin** reconciler during bounded error recovery, and automatically reset in a `finally` block.
 
+![The Tree of Life of SFA: ten Sephirot with their Latin and Hebrew names, traditional colours and planets, eleven canonical pairs and four layers](docs/diagrams/01-tree-names-and-layers.svg)
+
 **The supernal triad is one unit.** Keter, Jojma and Bina act as one sealed unit: a single immutable `RunContract` carries the goal and budgets, the declared artifacts and the tool and source boundaries. It is sealed once, before the descent, and reaches Guevura through canonical pair 4 (Bina–Guevura); nothing below rewrites it.
 
 **Descending flow (*Or Yashar*).** Every dispatch walks the tree from 0 to 9: Keter (0) dispatches the intent, Jojma (1) ingests it and Bina (2) parses it, inside the Daat bus; Jesed (3) proposes the candidate and Guevura (4) validates it; Tiferet (5) prepares the ROTA-verified Hod snapshot, materializes and publishes the state; then Netsaj (6) runs the post-commit hook, Hod (7) records the previous state in the audit history, Yesod (8) projects the view and Maljut (9) delivers it. Jesed receives, with the intent, the state Tiferet published in the previous cycle: it is the input of the cycle, not one of its channels.
 
 **Ascending flow (*Or Chozer*).** Returns travel back along canonical pairs: Guevura (4) returns its errors through Daat/Shin to Jesed (3) until the candidate is valid or the K budget ends; on `undo()` Hod (7) restores Tiferet (5) and re-projects Yesod (8). Maljut (9) closes the circle back to Keter (0) when `execute_with_observation()` feeds tool observations into the next intent, and compensation sinks undo the external effects of a plan. Whatever returns from below re-enters from the top: observations as data inside the next intent, graph invalidations as work orders for a declared ancestor. The topology documents this flow without constraining execution: the engine runs a fixed pipeline of optional stage hooks.
 
-```text
-[LAYER 1: INVARIANTS CORE - ATZILUTH]
-┌───────────────────────────────────┐
-│  0. KÉTER (Root Intent Dispatcher)│ ──► Single entry point for Intents
-└───────────────────────────────────┘
-                 │
-[LAYER 2: MODELING & CONTRACTS - BRIAH]
-                 ▼
-┌───────────────────────────────────┐      ┌───────────────────────────────────┐
-│  1. JOJMÁ (Raw Event Stream)      │ ───► │  2. BINÁ (Schema & Parser)        │
-│  Ingests raw signals              │      │  Normalizes and types the payload │
-└───────────────────────────────────┘      └───────────────────────────────────┘
-                                                            │
-[EPHEMERAL TRANSVERSAL BUS - BRIAH / YETZIRAH BOUNDARY]     ▼
-┌──────────────────────────────────────────────────────────────────────────────┐
-│  DAÁT / SHIN (ContextVar Bus & Bounded Entropy Reconciler)                   │
-│  Injects thread/coroutine-isolated context and coordinates bounded           │
-│  self-healing retries, resetting deterministically when dispatch exits.      │
-└──────────────────────────────────────────────────────────────────────────────┘
-                 ┌──────────────────────────────────────────┐
-                 ▼                                          ▼
-[LAYER 3: ORCHESTRATION & STATE - YETZIRAH]
-┌───────────────────────────────────┐      ┌───────────────────────────────────┐
-│  3. JÉSED (Optimistic Mutator)    │ ───► │  4. GUEVURÁ (Guardrails)          │
-│  Proposes candidate state / LLM   │      │  Validates strict allowlists      │
-└───────────────────────────────────┘      └───────────────────────────────────┘
-                                                            │ (Phase 1: Maljút I/O)
-                                                            ▼ (Phase 2: Publish under _lock)
-                                           ┌───────────────────────────────────┐
-                                           │  5. TIFÉRET (Core State Store)    │
-                                           │  Write-Ahead Source of Truth      │
-                                           └───────────────────────────────────┘
-        ┌───────────────────────────────────────────────────┼───────────────────────────────────────────────────┐
-        ▼                                                   ▼                                                   ▼
-┌───────────────────────────────────┐      ┌───────────────────────────────────┐      ┌───────────────────────────────────┐
-│  6. NÉTSAJ (Post-Commit Hooks)    │      │  7. HOD (ROTA Audit History)      │      │  8. YESOD (ViewModel Buffer)      │
-│  Fixed-step & async tasks         │      │  Bounded deque Undo/Redo log      │      │  Decoupled GUI/DTO projection     │
-└───────────────────────────────────┘      └───────────────────────────────────┘      └───────────────────────────────────┘
-                                                                                                                │
-[LAYER 4: INFRASTRUCTURE & I/O - ASSIAH]                                                                        ▼
-                                                                                               ┌───────────────────────────────────┐
-                                                                                               │  9. MALJÚT (I/O Sink & Sandbox)   │
-                                                                                               │  WAL / RLIMIT Sandbox / Network   │
-                                                                                               └───────────────────────────────────┘
-```
+![The flow through the Tree: the descent from 0 to 9, the returns, the sealing of the supernal triad and the role of each stage](docs/diagrams/02-tree-flow-and-tzimtzum.svg)
+
+**Engineering view.** Each node with its engine hook, the two phases of the write-ahead commit, the Daát bus, the repair loop, work graphs and the harness:
+
+![Engineering view of the Tree: engine hooks per node, the two commit phases, the Daat context bus, the repair loop, work graphs and the harness](docs/diagrams/03-tree-engineering.svg)
+
+The three diagrams are generated from the axioms by `docs/diagrams/build_diagrams.py`; `tests/test_diagrams.py` fails if a diagram and the code disagree.
 
 ---
 
@@ -102,9 +90,9 @@ Long-running work is expressed as a contract, a loop and a graph, each in its ow
 - **Contract (Briah).** `RunContract` is the supernal triad as data: goal and budgets (Keter), declared artifacts (Jojma), tool and source boundaries (Bina). `contract_hash()` identifies it in every approval package and trace record. `CompositeGuevuraGuard.from_contract()` and `SwarmOrchestrator.from_contract()` derive the guard and the retry budget from it.
 - **Loop (Yetzirah).** `DispatchOutcome` reports `loop_status`, the structured `defects`, the `defect_history` fingerprints and the `attempts` used.
 - **Graph (Yetzirah).** `SephiroticGraphRuntime` runs a validated work graph in waves: a node runs when all its dependencies are valid, independent nodes run in parallel, and every node writes one versioned artifact with its lineage. A verifier can invalidate a declared ancestor: only that node and its transitive dependents are re-run, sibling branches keep their artifacts, and rewinds are bounded by `max_graph_rewinds`.
-- **Approval (Yesod).** `ApprovalPackage` is Yesod's projection of a graph: the final artifact, its exact version lineage, non-blocking limitations and the checks passed. It is refused when any artifact depends on a superseded version.
+- **Approval (Yesod).** `ApprovalPackage` is Yesod's projection of a graph: the final artifact, its exact version lineage, non-blocking limitations and the checks passed. It is refused when any artifact depends on a superseded version. A graph with several sinks yields one `ApprovalPackage` per sink in `GraphRunResult.packages`; `package` is the single one and raises `GRAPH_MULTIPLE_SINKS` when there are several. `requires_human_approval` travels in the package; the code that runs the effect enforces it.
 - **Trace.** Every graph decision emits a `DecisionTraceRecord` (contract hash, input artifacts, proposed and executed operation, verdict, defects, controller decision and responsible layer), serializable as JSONL.
-- **Harness (`sfa_ai`).** `HarnessPolicyGate` executes tool calls under the contract, `HarnessRunState` keeps a run outside the transcript (phase, artifact references, unresolved defects, budgets) and `HarnessRunStateRota` checkpoints it through Hod. Tool observations return to Keter inside a single-line JSON envelope marked as untrusted data.
+- **Harness (`sfa_ai`).** `HarnessPolicyGate` executes tool calls under the contract, `HarnessRunState` keeps a run outside the transcript (phase, artifact references, unresolved defects, budgets) and `HarnessRunStateRota` checkpoints it through Hod. Tool observations return to Keter inside a single-line JSON envelope marked as untrusted data. Pass `gate.invoke` as the tool executor: a tool failure never converges a turn, and a non-recoverable one ends the observation loop. `ex08` runs it end to end.
 
 ```python
 from sfa import GraphNode, NodeResult, RunContract, SephiroticGraphRuntime, StructuredDefect
@@ -193,10 +181,12 @@ SFA enforces **defense-in-depth** across every execution boundary and defines ex
 | :--- | :--- | :--- |
 | **Execution Sandbox (`Maljút` / Python)** | `SubprocessPythonSandbox` (`python -I -S`, `env={}`, restricted builtins + allowlist import hook in a single isolated module namespace, `RLIMIT_CPU`, `RLIMIT_FSIZE=0`, `RLIMIT_AS` or `RLIMIT_DATA`; `strict_rlimits=True` by default exits 125 when a limit cannot be applied; output bounded by `max_output_bytes` per stream). With `isolate_network=True` the child runs in its own user and network namespaces (`os.unshare`, Linux); if they cannot be created it exits with 125. Filesystem-read isolation comes from the deployment layer | Firecracker microVMs, gVisor (`runsc`), or Wasmtime |
 | **Tool Boundary (Harness / `Guevurá` → `Maljút`)** | `HarnessPolicyGate` enforces the `RunContract` outside the prompt at execution time: allowed tools, allowed sources, argument shape and the tool-call budget; failures are structured (`ToolFailure`). Tool observations travel as untrusted data in a single-line JSON envelope | Policy engine (OPA) and per-tool credentials scoped by the platform |
-| **Database Boundary (`Maljút` / SQL)** | Required: dedicated `READ ONLY` DB role + `statement_timeout` (or `sqlite3.Connection.set_authorizer` on SQLite). Defense in depth: `SqlReadOnlyGuard` (`SELECT`/`WITH` allowlist, unquoted function & catalog allowlist/denylist, dot-compacted from-clause state machine with fully qualified table allowlist, join cap). The table-allowlist bypass vectors are verified against SQLite 3, PostgreSQL 16 and MySQL 8.0 | AST SQL parser (`sqlglot`) per dialect |
+| **Database Boundary (`Maljút` / SQL)** | Required: dedicated `READ ONLY` DB role + `statement_timeout` (or `sqlite3.Connection.set_authorizer` on SQLite). Defense in depth: `SqlReadOnlyGuard` (`SELECT`/`WITH` allowlist, unquoted function & catalog allowlist/denylist, dot-compacted from-clause state machine with fully qualified table allowlist, join cap). The table-allowlist bypass vectors are verified against SQLite 3, PostgreSQL 16 and MySQL 8.0. Quoted identifiers are never read as keywords; a quoted table name is compared exactly against `allowed_tables` | AST SQL parser (`sqlglot`) per dialect |
 | **Tamper-Evident Persistence (`WriteAheadLogSink`)** | $O(1)$ tail-seek `LSN\|CRC32\|SHA256_CHAIN\|JSON` + `HMAC-SHA256` + external anchoring of `head()` + Group Commit + chunked compaction; `IdempotentActionLog` for at-most-once external effects | PostgreSQL / SQLite WAL mode / EventStoreDB for multi-node consensus |
 | **Concurrency & Async (`Yetzirah`)** | Write-ahead commit (`before_commit` → `external_materialize` → publish; readers only observe materialized states), `dispatch_async()`, `rollback_plan(plan_id)` serialized with in-flight commits, retracting the plan from the state and from Hod history | Temporal / Ray actor runtime for distributed horizontal sharding |
-| **Shared Memory IPC (`ZeroGCBuffer`)** | Contiguous `[levels][nodes_per_level]` `SharedMemory` with `create=True/False`, bounded slice cache, and `ipc_lock()` (`flock` / `msvcrt`). Consumer processes attach without registering the segment in their `resource_tracker`; the segment lifecycle (unlink) belongs to the creator. Creator and consumers must resolve the same temporary directory (`tempfile.gettempdir()`), where the lock file lives; a consumer that resolves another one fails with `FileNotFoundError` | POSIX shared memory with lock-free C/Rust atomics for ultra-low-latency HFT |
+| **Shared Memory IPC (`ZeroGCBuffer`)** | Contiguous `[levels][nodes_per_level]` `SharedMemory` with `create=True/False`, bounded slice cache, and `ipc_lock()` (`flock` / `msvcrt`). Consumer processes attach without registering the segment in their `resource_tracker`; the segment lifecycle (unlink) belongs to the creator. Creator and consumers must resolve the same temporary directory (`tempfile.gettempdir()`), where the lock file lives; a consumer that resolves another one fails with `FileNotFoundError`, or pass the same `lock_dir` to the creator and to every consumer | POSIX shared memory with lock-free C/Rust atomics for ultra-low-latency HFT |
+
+**Reporting a vulnerability.** Report vulnerabilities through GitHub's private vulnerability reporting. The guards are defense in depth: the database role and the deployment sandbox are the enforcement boundaries.
 
 ---
 
@@ -222,8 +212,9 @@ sephirotic_flow_architecture/
 │   ├── bench_zero_gc.py                  # Latency and memory benchmark: Zero-GC vs. Heap
 │   └── eval_workflows.py                 # Deterministic workflow scenarios and their metrics
 ├── docs/
-│   ├── audits/                           # Dated audit reports and reproducible probes
-│   ├── plans/                            # Point-by-point implementation plans and their probes
+│   ├── audits/                           # Dated audit reports and reproducible probes (in Spanish)
+│   ├── diagrams/                         # Tree of Life diagrams, generated from the axioms by build_diagrams.py
+│   ├── plans/                            # Point-by-point implementation plans and their probes (in Spanish)
 │   └── paper/
 │       └── SFA_English_Whitepaper_v1.2.0.docx  # Complete formal technical specification
 ├── examples/
@@ -233,7 +224,8 @@ sephirotic_flow_architecture/
 │   ├── ex04_wal_resilient_ledger/        # Double-entry ledger with fsync Write-Ahead Log
 │   ├── ex05_gpt61_sol_reconciliation/    # Multi-scenario suite (mock & --live GPT-6.1 Sol)
 │   ├── ex06_hybrid_ledger_ai_pipeline/   # Hybrid AI Agent + double-entry accounting + WAL
-│   └── ex07_research_graph_pipeline/     # Sealed contract + work graph + selective invalidation + idempotent publication
+│   ├── ex07_research_graph_pipeline/     # Sealed contract + work graph + selective invalidation + idempotent publication
+│   └── ex08_harness_tool_gate/           # Tool gate under a RunContract, run state checkpointed in a WAL
 ├── src/
 │   ├── sfa/                              # Core architecture organized across the 4 Worlds
 │   │   ├── atziluth/                     # Layer 1: Axioms, 0..9 nodes, 11 canonical pairs, structural check
@@ -253,7 +245,7 @@ sephirotic_flow_architecture/
 
 ## Executable Examples and Local Verification
 
-The `fcntl` code paths are verified on Linux with Python 3.12 and 3.14. `SubprocessPythonSandbox` requires POSIX and refuses to be built elsewhere. The WAL and `ZeroGCBuffer` are verified on Linux and on Windows 11; the WAL writes in binary mode and the suite emulates Windows newline translation (`tests/test_audit_2026_11_25.py::test_p05_wal_survives_windows_newline_translation`).
+The `fcntl` code paths are verified on Linux with Python 3.12 and 3.14. `SubprocessPythonSandbox` requires POSIX and refuses to be built elsewhere. The WAL and `ZeroGCBuffer` are verified on Linux (Python 3.12 and 3.14) and on Windows 11 (Python 3.13); the WAL writes in binary mode and the suite emulates Windows newline translation (`tests/test_audit_2026_11_25.py::test_p05_wal_survives_windows_newline_translation`).
 
 ```bash
 python3 -m venv .venv
@@ -271,6 +263,7 @@ python examples/ex04_wal_resilient_ledger/main.py
 python examples/ex05_gpt61_sol_reconciliation/main.py
 python examples/ex06_hybrid_ledger_ai_pipeline/main.py
 python examples/ex07_research_graph_pipeline/main.py
+python examples/ex08_harness_tool_gate/main.py
 
 # 3. Zero-GC memory and throughput benchmark
 python benchmarks/bench_zero_gc.py
@@ -278,6 +271,8 @@ python benchmarks/bench_zero_gc.py
 # 4. Deterministic workflow scenarios (contract + loop + graph) and their metrics
 python -m benchmarks.eval_workflows
 ```
+
+`eval_workflows` runs as a module because it imports the `examples` package, which lives in the repository and not in the installed distribution. `tests/test_readme_commands.py` executes these commands as written.
 
 ---
 

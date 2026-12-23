@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import Callable, Generic, Literal, Protocol, TypeVar
 
 if sys.platform == "win32":
+    import errno
     import msvcrt
+    import time
 else:
     import fcntl
 
@@ -98,7 +100,17 @@ class WriteAheadLogSink:
             with self._lock_path.open("a+b") as lock_fh:
                 if sys.platform == "win32":
                     lock_fh.seek(0)
-                    msvcrt.locking(lock_fh.fileno(), msvcrt.LK_LOCK, 1)
+                    # LK_LOCK desiste a los 10 s (medido en Windows 11: OSError a los 9,1 s). Se sondea sin
+                    # bloqueo hasta obtenerlo, para esperar lo mismo que flock en POSIX; solo se reintenta
+                    # ante un cerrojo ocupado.
+                    while True:
+                        try:
+                            msvcrt.locking(lock_fh.fileno(), msvcrt.LK_NBLCK, 1)
+                            break
+                        except OSError as exc:
+                            if exc.errno not in (errno.EACCES, errno.EDEADLK):
+                                raise
+                            time.sleep(0.01)
                 else:
                     fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
                 try:
@@ -344,8 +356,13 @@ class IdempotentActionLog:
             self._apply(record)
 
     def _apply(self, record: str) -> None:
-        entry = json.loads(record)
-        action_id, phase = str(entry["action"]), str(entry["phase"])
+        # Un registro que no es una accion valida es un problema de integridad del log, tenga la
+        # forma que tenga: texto que no es JSON, otro tipo, o un objeto sin sus claves.
+        try:
+            entry = json.loads(record)
+            action_id, phase = str(entry["action"]), str(entry["phase"])
+        except (ValueError, KeyError, TypeError) as exc:
+            raise WalIntegrityError(f"Registro de accion invalido: {record!r}.") from exc
         if phase == "PREPARED":
             self._states[action_id] = "prepared"
         elif phase == "COMMITTED":

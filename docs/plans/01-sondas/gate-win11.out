@@ -1,4 +1,5 @@
 commit: bf419d79d9a89ece4bba6c378e2e1d39ecb245b1
+nota: el nombre de usuario de Windows de las rutas se ha sustituido por <user> (plan 02, P14)
 platform: nt win32 Windows-11-10.0.26300-SP0
 ===== python --version =====
 Python 3.13.14
@@ -10,8 +11,8 @@ All checks passed!
 ===== exit=0 =====
 ===== pytest -v -rs -p no:cacheprovider =====
 ============================= test session starts =============================
-platform win32 -- Python 3.13.14, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\ealco\vscode_projs\sephirotic_flow_architecture\.venv\Scripts\python.exe
-rootdir: C:\Users\ealco\vscode_projs\sephirotic_flow_architecture
+platform win32 -- Python 3.13.14, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\<user>\vscode_projs\sephirotic_flow_architecture\.venv\Scripts\python.exe
+rootdir: C:\Users\<user>\vscode_projs\sephirotic_flow_architecture
 configfile: pyproject.toml
 collecting ... collected 238 items
 

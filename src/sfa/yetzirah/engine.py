@@ -28,7 +28,9 @@ from sfa.briah.contracts import (
 )
 
 if sys.platform == "win32":
+    import errno
     import msvcrt
+    import time
 else:
     import fcntl
 
@@ -76,6 +78,7 @@ class ZeroGCBuffer:
         stride: int | None = None,
         create: bool = True,
         nodes_per_level: int = NODES_PER_TREE,
+        lock_dir: Path | None = None,
     ) -> None:
         if byte_size <= 0:
             raise ValueError("byte_size debe ser mayor que cero.")
@@ -112,7 +115,9 @@ class ZeroGCBuffer:
         ] = {}
         self._slices: list[memoryview[int] | memoryview[float]] = []
         self._closed = False
-        self._ipc_lock_path = Path(tempfile.gettempdir()) / f"sfa_shm_{self._shm.name}.lock"
+        # El cerrojo vive en `lock_dir` o, si no se indica, en el directorio temporal del proceso.
+        # Creador y consumidores tienen que usar el mismo: pasarlo es la forma explicita de lograrlo.
+        self._ipc_lock_path = (lock_dir or Path(tempfile.gettempdir())) / f"sfa_shm_{self._shm.name}.lock"
         # Descriptor abierto una vez: flock excluye procesos; el threading.Lock excluye hilos que
         # comparten este descriptor (flock no bloquea dos veces la misma descripcion de fichero).
         # Solo el creador crea el fichero: un consumidor que no lo encuentra llega tarde (el
@@ -126,7 +131,8 @@ class ZeroGCBuffer:
             # consumidor con otro TMPDIR/TEMP buscaria el cerrojo donde el creador no lo dejo.
             raise FileNotFoundError(
                 f"No existe el cerrojo del creador en {self._ipc_lock_path}: el creador ya cerro, o "
-                "este proceso resuelve otro directorio temporal (TMPDIR/TEMP) que el creador."
+                "este proceso resuelve otro directorio temporal (TMPDIR/TEMP) que el creador. Pasa el "
+                "mismo lock_dir al creador y a los consumidores."
             ) from exc
         self._ipc_thread_lock = threading.Lock()
         self._finalizer = weakref.finalize(
@@ -139,7 +145,17 @@ class ZeroGCBuffer:
             fh = self._ipc_lock_fh
             if sys.platform == "win32":
                 fh.seek(0)
-                msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+                # LK_LOCK desiste a los 10 s (medido en Windows 11: OSError a los 9,1 s). Se sondea sin
+                # bloqueo hasta obtenerlo, para esperar lo mismo que flock en POSIX; solo se reintenta
+                # ante un cerrojo ocupado.
+                while True:
+                    try:
+                        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                        break
+                    except OSError as exc:
+                        if exc.errno not in (errno.EACCES, errno.EDEADLK):
+                            raise
+                        time.sleep(0.01)
             else:
                 fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
             try:

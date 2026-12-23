@@ -159,8 +159,18 @@ def publication_id(package: ApprovalPackage[object]) -> str:
     return derive_action_id(package.contract_hash, package.artifact.artifact_id, package.artifact.version, 0)
 
 
-def publish(package: ApprovalPackage[object], log: IdempotentActionLog, effect: Callable[[str], None]) -> bool:
-    """Maljut: publica el paquete como mucho una vez. Devuelve True solo si el efecto corrio ahora."""
+def publish(
+    package: ApprovalPackage[object],
+    log: IdempotentActionLog,
+    effect: Callable[[str], None],
+    approved_by: str | None = None,
+) -> bool:
+    """Maljut: publica el paquete como mucho una vez. Devuelve True solo si el efecto corrio ahora.
+
+    `requires_human_approval` viaja en el paquete; quien ejecuta el efecto lo hace cumplir.
+    """
+    if package.requires_human_approval and not approved_by:
+        raise PermissionError("El paquete requiere aprobacion humana antes de publicarse.")
     return log.execute(publication_id(package), effect)
 
 
@@ -180,9 +190,10 @@ def run_demo(wal_path: Path, corpus: Mapping[str, Source] = DEMO_CORPUS) -> tupl
     print(f"Yesod (8) Limitaciones    : {[d.code for d in package.limitations]}")
     print(f"Yesod (8) Comprobaciones  : {list(package.checks_passed)}")
     print(f"Requiere aprobacion humana: {package.requires_human_approval}")
-    first = publish(package, IdempotentActionLog(WriteAheadLogSink(wal_path)), published.append)
+    reviewer = "revisor de guardia"
+    first = publish(package, IdempotentActionLog(WriteAheadLogSink(wal_path)), published.append, reviewer)
     # Un proceso que arranca de nuevo relee el WAL: la publicacion ya consta y no se repite.
-    again = publish(package, IdempotentActionLog(WriteAheadLogSink(wal_path)), published.append)
+    again = publish(package, IdempotentActionLog(WriteAheadLogSink(wal_path)), published.append, reviewer)
     print(f"Maljut (9) Publicado      : primera={first} reintento={again} efectos={len(published)}")
     return result, published
 

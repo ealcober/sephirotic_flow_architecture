@@ -22,6 +22,13 @@ class ToolFailure:
         """Un fallo no recuperable bloquea el bucle: reintentar no lo arregla."""
         return StructuredDefect(self.code, locator, self.message, is_blocking=not self.recoverable)
 
+    def as_observation(self) -> str:
+        """Texto del fallo para el sobre de observaciones que vuelve a Keter."""
+        return "TOOL_FAILURE " + json.dumps(
+            {"code": self.code, "message": self.message, "recoverable": self.recoverable},
+            ensure_ascii=False,
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class ToolSpec:
@@ -82,16 +89,6 @@ class HarnessPolicyGate:
             return spec.handler(call.arguments)
         except Exception as exc:
             return ToolFailure("TOOL_ERROR", repr(exc), True)
-
-    def execute(self, call: ToolCall) -> str:
-        """Forma de `ToolExecutor`: se pasa tal cual a `execute_with_observation`."""
-        result = self.invoke(call)
-        if isinstance(result, ToolFailure):
-            return "TOOL_FAILURE " + json.dumps(
-                {"code": result.code, "message": result.message, "recoverable": result.recoverable},
-                ensure_ascii=False,
-            )
-        return result
 
 
 def render_untrusted_observations(observations: Sequence[str]) -> str:

@@ -9,7 +9,8 @@ tests de ese punto deben FALLAR con ella puesta. Un 'NO DETECTADA' es un test qu
 punto. El arbol de trabajo del repositorio no se toca: todo ocurre en la copia.
 
 El P28 no lleva mutacion: sus tests ejercitan un guard que este plan no modifica.
-La segunda tanda cubre ramas secundarias y casos limite de cada punto.
+La segunda tanda cubre ramas secundarias y casos limite de cada punto. La tercera, las del plan 02;
+el P4 de ese plan no lleva mutacion: su rama solo existe en Windows.
 """
 import subprocess
 import sys
@@ -38,9 +39,9 @@ M: list[tuple[str, str, str, str, list[str]]] = [
     ("P14-wave", "src/sfa/yetzirah/graph.py", "                results = list(pool.map(self._call, ready))\n", "                results = [self._call(n) for n in ready]\n", ["tests/test_plan_01.py", "-k", "p14"]),
     ("P14-type", "src/sfa/yetzirah/graph.py", "        if result.payload is None or not isinstance(result.payload, node.produces):\n", "        if result.payload is None:\n", ["tests/test_plan_01.py", "-k", "p14"]),
     ("P15-selective", "src/sfa/yetzirah/graph.py", "        affected = frozenset({node_id}) | self._dependents[node_id]\n", "        affected = frozenset(self._status)\n", ["tests/test_plan_01.py", "-k", "p15"]),
-    ("P15-bound", "src/sfa/yetzirah/graph.py", "            if self._rewinds > self._max_rewinds:\n", "            if self._rewinds > self._max_rewinds + 1:\n", ["tests/test_plan_01.py", "-k", "p15"]),
+    ("P15-bound", "src/sfa/yetzirah/graph.py", "            if self._rewinds >= self._max_rewinds:\n", "            if self._rewinds > self._max_rewinds:\n", ["tests/test_plan_01.py", "-k", "p15"]),
     ("P16", "src/sfa/yetzirah/graph.py", "            if self._status[n] is not NodeStatus.VALID:\n", "            if False:\n", ["tests/test_plan_01.py", "-k", "p16_approval or p16_package or p16_non_blocking"]),
-    ("P18", "src/sfa/yetzirah/graph.py", "            self._emit(node_id, used, \"none\", result.defects, ControllerDecision.INVALIDATE_UPSTREAM)\n", "", ["tests/test_plan_01.py", "-k", "p18"]),
+    ("P18", "src/sfa/yetzirah/graph.py", "                self._add_work_orders(target, result.defects)\n            self._emit(node_id, used, \"none\", result.defects, ControllerDecision.INVALIDATE_UPSTREAM)\n            return True\n        if result.payload", "                self._add_work_orders(target, result.defects)\n            return True\n        if result.payload", ["tests/test_plan_01.py", "-k", "p18"]),
     ("P17", "examples/ex07_research_graph_pipeline/main.py", "            if corpus[source].stale\n", "            if False\n", ["tests/test_examples.py", "-k", "ex07"]),
     ("P19", "examples/ex07_research_graph_pipeline/main.py", "            if corpus[source].stale\n", "            if False\n", ["tests/test_workflow_regression.py"]),
     ("P20", "src/sfa_ai/models.py", '        object.__setattr__(self, "arguments", MappingProxyType(dict(self.arguments)))\n', "        pass\n", ["tests/test_plan_01.py", "-k", "p20"]),
@@ -84,8 +85,8 @@ M: list[tuple[str, str, str, str, list[str]]] = [
     ("P14-count", "src/sfa/yetzirah/graph.py", "                self._executions[node_id] += 1\n", "                self._executions[node_id] += 0\n", ["tests/test_plan_01.py", "-k", "p14"]),
     ("P14-duplicate", "src/sfa/yetzirah/graph.py", "        if len(self._nodes) != len(nodes):\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p14"]),
     ("P15-undeclared", "src/sfa/yetzirah/graph.py", "            if undeclared:\n", "            if False:\n", ["tests/test_plan_01.py", "-k", "p15"]),
-    ("P15-feedback", "src/sfa/yetzirah/graph.py", "                self._feedback[target] = result.defects\n", "                pass\n", ["tests/test_plan_01.py", "-k", "p15"]),
-    ("P15-stale", "src/sfa/yetzirah/graph.py", "        if any(self._status[d] is not NodeStatus.VALID or self._artifacts[d].version != v for d, v in used):\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p15"]),
+    ("P15-feedback", "src/sfa/yetzirah/graph.py", "        self._feedback[target] = current + tuple(d for d in defects if d.fingerprint not in known)\n", "        pass\n", ["tests/test_plan_01.py", "-k", "p15"]),
+    ("P15-stale", "src/sfa/yetzirah/graph.py", "        if stale_inputs:\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p15"]),
     ("P16-limits", "src/sfa/yetzirah/graph.py", "            limitations=tuple(d for n in members for d in self._limitations.get(n, ())),\n", "            limitations=(),\n", ["tests/test_plan_01.py", "-k", "p16_approval or p16_package or p16_non_blocking"]),
     ("P16-lineage", "src/sfa/yetzirah/graph.py", "        lineage_ids = [n for n in self._order if n in self._ancestors[node_id]]\n", "        lineage_ids = [n for n in self._order if n != node_id]\n", ["tests/test_plan_01.py", "-k", "p16_approval or p16_package or p16_non_blocking"]),
     ("P16-human", "src/sfa/yetzirah/graph.py", "            requires_human_approval=self._contract.require_human_approval,\n", "            requires_human_approval=False,\n", ["tests/test_plan_01.py", "-k", "p16_approval or p16_package or p16_non_blocking"]),
@@ -103,6 +104,28 @@ M: list[tuple[str, str, str, str, list[str]]] = [
     ("P14-deps", "src/sfa/yetzirah/graph.py", "from graphlib import TopologicalSorter\n", "from graphlib import TopologicalSorter\n\nimport sfa.assiah.sinks\n", ["tests/test_plan_01.py", "-k", "p14"]),
     # El P25 edita ex03: el test que mide el heap de step() por numeros de linea sigue midiendo.
     ("ex03-measure", "examples/ex03_zero_gc_game_loop/main.py", "            slot[0] += delta * ((idx % 10) + 1)\n", "            slot[0] += delta * ((idx % 10) + 1); self.junk = bytearray(4096)\n", ["tests/test_examples.py", "-k", "zero_gc_hot_loop"]),
+    # --- plan 02
+    ("02-P16-quoted", "src/sfa_ai/guardrails.py", '            keyword = "" if quoted else low\n', "            keyword = low\n", ["tests/test_plan_02.py", "-k", "p16"]),
+    ("02-P16-join", "src/sfa_ai/guardrails.py", "keyword in cls.JOIN_WORDS", 'keyword.endswith("join")', ["tests/test_plan_02.py", "-k", "p16"]),
+    ("02-P16-case", "src/sfa_ai/guardrails.py", "known = table if self.QUOTED_MARK in tbl else table.lower()", "known = table.lower()", ["tests/test_plan_02.py", "-k", "p16"]),
+    ("02-P16-control", "src/sfa_ai/guardrails.py", '        if cls.QUOTED_MARK in raw_query:\n            return None, None, "FORBIDDEN_CONTROL_CHARACTER"\n', "", ["tests/test_plan_02.py", "-k", "p16"]),
+    ("02-P15-final", "src/sfa_ai/reconciler.py", "            if not failed and len(plan.steps) == 1", "            if len(plan.steps) == 1", ["tests/test_plan_02.py", "-k", "p15"]),
+    ("02-P15-stop", "src/sfa_ai/reconciler.py", "                    if not obs.recoverable:\n", "                    if False:\n", ["tests/test_plan_02.py", "-k", "p15"]),
+    ("02-P1", "README.md", "python -m benchmarks.eval_workflows\n```\n", "python benchmarks/eval_workflows.py\n```\n", ["tests/test_readme_commands.py"]),
+    ("02-P2-sinks", "src/sfa/yetzirah/graph.py", "            packages=tuple(self.approval_package(n) for n in self._order if not self._dependents[n])\n", "            packages=(self.approval_package(self._order[-1]),)\n", ["tests/test_plan_02.py", "-k", "p02"]),
+    ("02-P2-multi", "src/sfa/yetzirah/graph.py", "        if len(self.packages) > 1:\n", "        if False:\n", ["tests/test_plan_02.py", "-k", "p02"]),
+    ("02-P17-merge", "src/sfa/yetzirah/graph.py", "            stale_inputs\n            and result.invalidate\n", "            False\n            and result.invalidate\n", ["tests/test_plan_02.py", "-k", "p17"]),
+    ("02-P17-accumulate", "src/sfa/yetzirah/graph.py", "        self._feedback[target] = current + tuple(d for d in defects if d.fingerprint not in known)\n", "        self._feedback[target] = defects\n", ["tests/test_plan_02.py", "-k", "p17"]),
+    ("02-P7", "src/sfa/yetzirah/graph.py", "            if self._rewinds >= self._max_rewinds:\n", "            if self._rewinds > self._max_rewinds:\n", ["tests/test_plan_02.py", "-k", "p07"]),
+    ("02-P8", "src/sfa/yetzirah/graph.py", "                if not self._apply(node_id, used, result):\n                    go = False\n", "                if not self._apply(node_id, used, result):\n                    go = False\n                    break\n", ["tests/test_plan_02.py", "-k", "p08"]),
+    ("02-P18-produces", "src/sfa/yetzirah/graph.py", '        errors += [f"INVALID_PRODUCES: {n.node_id}" for n in nodes if not isinstance(n.produces, type)]\n', "", ["tests/test_plan_02.py", "-k", "p18"]),
+    ("02-P18-canonical", "src/sfa/yetzirah/graph.py", "hashlib.sha256(_canonical(result.payload).encode", "hashlib.sha256(repr(result.payload).encode", ["tests/test_plan_02.py", "-k", "p18"]),
+    ("02-P5", "src/sfa_ai/sandbox.py", "sys.stderr.write('SFA_NETWORK_NOT_ISOLATED\\\\n'); sys.exit(125)", "sys.stderr.write('SFA_NETWORK_NOT_ISOLATED\\\\n')", ["tests/test_plan_02.py", "-k", "p05"]),
+    ("02-P6", "src/sfa/assiah/sinks.py", "        except (ValueError, KeyError, TypeError) as exc:\n", "        except ZeroDivisionError as exc:\n", ["tests/test_plan_02.py", "-k", "p06"]),
+    ("02-P20", "examples/ex07_research_graph_pipeline/main.py", "    if package.requires_human_approval and not approved_by:\n", "    if False:\n", ["tests/test_examples.py", "-k", "ex07_publication"]),
+    ("02-P3", "src/sfa/yetzirah/engine.py", "(lock_dir or Path(tempfile.gettempdir()))", "Path(tempfile.gettempdir())", ["tests/test_plan_02.py", "-k", "p03"]),
+    ("02-P13", "docs/diagrams/01-tree-names-and-layers.svg", 'data-pair="11"', 'data-pair="12"', ["tests/test_diagrams.py"]),
+    ("02-P19", "README.md", "*Example:* `ex01`.", "*Example:* `ex99`.", ["tests/test_readme_commands.py", "-k", "examples_exist"]),
 ]
 
 bad = 0

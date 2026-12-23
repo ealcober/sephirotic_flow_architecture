@@ -22,6 +22,7 @@ from sfa.assiah.sinks import IdempotentActionLog, WriteAheadLogSink
 from sfa.atziluth.axioms import LoopStatus
 from sfa.briah.contracts import DecisionTraceRecord
 
+REVIEWER = "evaluacion automatica"  # quien aprueba la publicacion en los escenarios
 NOMINAL: Mapping[str, Source] = {k: v for k, v in DEMO_CORPUS.items() if v.supports and not v.stale}
 CONTRADICTORY: Mapping[str, Source] = {k: v for k, v in DEMO_CORPUS.items() if not v.stale}
 INSUFFICIENT: Mapping[str, Source] = {k: v for k, v in DEMO_CORPUS.items() if not v.supports}
@@ -84,10 +85,10 @@ def _run(name: str, corpus: Mapping[str, Source], expected: LoopStatus, wal: Pat
                 pass
             # Reanudacion: otro proceso relee el WAL, ve la accion en duda y no la repite.
             resumed = IdempotentActionLog(WriteAheadLogSink(wal))
-            publish(result.package, resumed, outbox.append)
+            publish(result.package, resumed, outbox.append, REVIEWER)
             resumed.resolve(publication_id(result.package), committed=True)
-        publish(result.package, IdempotentActionLog(WriteAheadLogSink(wal)), outbox.append)
-        publish(result.package, IdempotentActionLog(WriteAheadLogSink(wal)), outbox.append)
+        publish(result.package, IdempotentActionLog(WriteAheadLogSink(wal)), outbox.append, REVIEWER)
+        publish(result.package, IdempotentActionLog(WriteAheadLogSink(wal)), outbox.append, REVIEWER)
     return ScenarioResult(
         name=name,
         expected=expected,

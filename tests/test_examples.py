@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+
+import pytest
+
 from examples.ex01_sudoku_kabbalistico import main as sudoku
 from examples.ex02_ai_swarm_demo import main as swarm_demo
 from examples.ex03_zero_gc_game_loop import main as game_loop
@@ -152,3 +155,30 @@ def test_ex07_selective_invalidation_and_approval_package(tmp_path: Path) -> Non
     assert brief.contradictions == ("fsync-cost",)
     assert [d.code for d in package.limitations] == ["CONTRADICTORY_SOURCES"]
     assert published == [research_demo.publication_id(package)]
+
+
+def test_ex07_publication_requires_approval(tmp_path: Path) -> None:
+    from examples.ex07_research_graph_pipeline import main as research_demo
+    from sfa.assiah.sinks import IdempotentActionLog, WriteAheadLogSink
+
+    package = research_demo.build_pipeline(research_demo.DEMO_CORPUS).run().package
+    assert package is not None and package.requires_human_approval is True
+    log = IdempotentActionLog(WriteAheadLogSink(tmp_path / "approval.wal"))
+    published: list[str] = []
+    with pytest.raises(PermissionError):
+        research_demo.publish(package, log, published.append)
+    assert published == [] and log.state(research_demo.publication_id(package)) == "absent"
+    assert research_demo.publish(package, log, published.append, approved_by="revisora") is True
+    assert len(published) == 1
+
+
+def test_ex08_gate_blocks_unapproved_source_and_run_state_resumes(tmp_path: Path) -> None:
+    from examples.ex08_harness_tool_gate import main as harness_demo
+
+    saved, resumed, handled = harness_demo.run_demo(tmp_path / "runs.wal")
+    denied, allowed = saved
+    assert str(denied.status) == "blocked" and denied.tool_calls_used == 0
+    assert [d.code for d in denied.unresolved_defects] == ["SOURCE_NOT_ALLOWED"]
+    assert str(allowed.status) == "accepted" and allowed.unresolved_defects == ()
+    assert handled == ["corpus"]  # una sola llamada llego al handler en total
+    assert resumed == saved  # los dos estados se leen del WAL tal como se guardaron

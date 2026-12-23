@@ -45,6 +45,10 @@ VECTORS: list[tuple[str, str, str, str]] = [
     ("ONLY", "SELECT * FROM ONLY secrets", "lee", "no"),
     ("escape Unicode", 'SELECT * FROM U&"\\0073ecrets"', "lee", "no"),
     ("backticks", "SELECT * FROM `secrets`", "no", "lee"),
+    # Plan 02, P16: alias con nombre de palabra reservada, entrecomillado.
+    ("alias reservado \"where\"", 'SELECT * FROM users AS "where", secrets', "lee", "lee"),
+    ("alias reservado \"order\"", 'SELECT * FROM users AS "order" CROSS JOIN secrets', "lee", "lee"),
+    ("alias reservado `where`", "SELECT * FROM users AS `where`, secrets", "no", "lee"),
     ("control permitido", "SELECT a FROM users", "no", "no"),
 ]
 

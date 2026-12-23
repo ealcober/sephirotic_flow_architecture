@@ -1,0 +1,102 @@
+"""P14 del plan 02: control de publicacion del repositorio (solo lectura).
+
+    python docs/plans/02-sondas/control_publicacion.py               # estado final: arbol limpio y origin al dia
+    python docs/plans/02-sondas/control_publicacion.py --pre-commit  # sin las comprobaciones de estado de git
+    python docs/plans/02-sondas/control_publicacion.py --release     # ademas, la etiqueta v<version> en HEAD
+
+Termina con codigo 0 solo si todas las comprobaciones pasan. La busqueda de secretos es por
+patrones: descarta lo evidente, no garantiza la ausencia de secretos.
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+MODE = "--release" if "--release" in sys.argv else "--pre-commit" if "--pre-commit" in sys.argv else "final"
+
+SECRETS = re.compile(
+    r"sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"
+    r"|BEGIN (?:RSA|OPENSSH|EC|DSA) PRIVATE KEY|xox[baprs]-[A-Za-z0-9-]{10,}"
+    r"|api[_-]?key\s*[:=]\s*['\"][A-Za-z0-9_\-]{16,}['\"]",
+    re.IGNORECASE,
+)
+PERSONAL_PATHS = re.compile(r"/home/[a-z][a-z0-9_-]+/|/media/[a-z][a-z0-9_-]+/|[A-Za-z]:\\Users\\[A-Za-z0-9]")
+LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+failures: list[str] = []
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    print(f"[{'OK' if ok else 'FALLA'}] {name}{': ' + detail if detail else ''}")
+    if not ok:
+        failures.append(name)
+
+
+tracked = [ROOT / line for line in git("ls-files").splitlines()]
+texts: dict[Path, str] = {}
+binaries: list[str] = []
+for path in tracked:
+    data = path.read_bytes()
+    if b"\x00" in data[:8192]:
+        binaries.append(str(path.relative_to(ROOT)))
+    else:
+        texts[path] = data.decode("utf-8", errors="replace")
+
+print(f"control de publicacion | modo: {MODE} | ficheros versionados: {len(tracked)}")
+
+# 1. Secretos
+hits = [f"{p.relative_to(ROOT)}" for p, text in texts.items() if SECRETS.search(text)]
+check("secretos en el arbol (patrones)", not hits, ", ".join(hits))
+history = subprocess.run(["git", "log", "--all", "-p", "--no-color"], cwd=ROOT, capture_output=True).stdout
+added = [line for line in history.decode("utf-8", errors="replace").splitlines() if line.startswith("+")]
+check("secretos en el historial (patrones)", not any(SECRETS.search(line) for line in added))
+
+# 2. Datos personales
+hits = [f"{p.relative_to(ROOT)}" for p, text in texts.items() if PERSONAL_PATHS.search(text)]
+check("rutas de usuario en ficheros versionados", not hits, ", ".join(hits))
+
+# 3. Arbol
+junk = [str(p.relative_to(ROOT)) for p in tracked if "__pycache__" in p.parts or p.suffix == ".pyc" or "egg-info" in str(p)]
+check("sin caches ni metadatos de empaquetado versionados", not junk, ", ".join(junk))
+big = [f"{p.relative_to(ROOT)} ({p.stat().st_size // 1024} KiB)" for p in tracked if p.stat().st_size > 1024 * 1024]
+check("ningun fichero de mas de 1 MiB", not big, ", ".join(big))
+check("el unico binario es el whitepaper", all(b.endswith(".docx") for b in binaries) and len(binaries) == 1, ", ".join(binaries))
+
+# 4. Completitud
+for name in ("LICENSE", "CITATION.cff", "README.md", "pyproject.toml"):
+    check(f"existe {name}", (ROOT / name).is_file())
+read = lambda name: (ROOT / name).read_text(encoding="utf-8")  # noqa: E731
+version = re.search(r'^version = "([^"]+)"', read("pyproject.toml"), re.M)
+assert version is not None
+v = version.group(1)
+check("version en CITATION.cff", re.search(rf"^version: {re.escape(v)}$", read("CITATION.cff"), re.M) is not None, v)
+check("version en README (cita BibTeX)", f"version     = {{{v}}}" in read("README.md"), v)
+check("version en claude.md", f"v{v}" in read("claude.md"), v)
+broken = []
+for path, text in texts.items():
+    if path.suffix != ".md":
+        continue
+    for target in LINK.findall(text):
+        if re.match(r"^[a-z][a-z0-9+.-]*:", target) or target.startswith("#"):
+            continue
+        if not (path.parent / target.split("#")[0]).exists():
+            broken.append(f"{path.relative_to(ROOT)} -> {target}")
+check("enlaces relativos de los .md", not broken, "; ".join(broken[:6]) + (f" (+{len(broken) - 6})" if len(broken) > 6 else ""))
+
+# 5. Integridad
+if MODE != "--pre-commit":
+    check("arbol de trabajo limpio", git("status", "--porcelain") == "")
+    check("origin/main al dia con HEAD", git("rev-list", "--left-right", "--count", "origin/main...HEAD").split() == ["0", "0"])
+if MODE == "--release":
+    tag = f"v{v}"
+    tagged = subprocess.run(["git", "rev-list", "-n", "1", tag], cwd=ROOT, capture_output=True, text=True)
+    check(f"etiqueta {tag} en HEAD", tagged.returncode == 0 and tagged.stdout.strip() == git("rev-parse", "HEAD").strip())
+
+print(f"\ncomprobaciones fallidas: {len(failures)}")
+sys.exit(1 if failures else 0)

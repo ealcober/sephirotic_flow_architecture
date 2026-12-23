@@ -535,7 +535,7 @@ def test_p06_gate_plugs_into_observation_loop() -> None:
 
     gate, handled = _gate(max_tool_calls=1)
     swarm = SwarmOrchestrator.from_contract(_contract(max_tool_calls=1), TwoSearches())
-    _, observations = swarm.execute_with_observation("g", tool_executor=gate.execute, max_observation_turns=1)
+    _, observations = swarm.execute_with_observation("g", tool_executor=gate.invoke, max_observation_turns=1)
     assert handled == ["search"]
     assert "resultado" in observations[0]
     assert "TOOL_FAILURE" in observations[1] and "TOOL_BUDGET_EXHAUSTED" in observations[1]
@@ -1195,10 +1195,10 @@ def test_p14_executions_count_every_run_of_a_wave() -> None:
     result = SephiroticGraphRuntime(
         _contract(), [GraphNode("a", lambda c, i, f: NodeResult(defects=(blocked,))), GraphNode("b", _leaf("B"))]
     ).run()
-    # `b` corrio en la misma oleada que el bloqueo: cuenta como ejecucion aunque su resultado no se aplique.
+    # `b` corrio en la misma oleada que el bloqueo: cuenta como ejecucion y su artefacto se conserva.
     assert result.status is LoopStatus.BLOCKED
     assert result.executions == (("a", 1), ("b", 1))
-    assert result.artifacts == ()
+    assert [a.artifact_id for a in result.artifacts] == ["b"]
 
 
 def test_p15_stale_sibling_result_is_discarded_and_rerun() -> None:

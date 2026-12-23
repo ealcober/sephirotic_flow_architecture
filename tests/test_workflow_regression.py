@@ -29,7 +29,8 @@ def test_workflow_insufficient_evidence_blocks(report: WorkflowEvalReport) -> No
     insufficient = report.scenario("insufficient_evidence")
     assert insufficient.status is LoopStatus.BLOCKED
     assert insufficient.defects == ("NO_EVIDENCE",)
-    assert (insufficient.versions, insufficient.effects) == ((), 0)
+    # `challenge` corrio en la misma oleada que el bloqueo de `discover`: su artefacto se conserva.
+    assert (insufficient.versions, insufficient.effects) == ((("challenge", 1),), 0)
 
 
 def test_workflow_stale_source_invalidates_only_its_branch(report: WorkflowEvalReport) -> None:

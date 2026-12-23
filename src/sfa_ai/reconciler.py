@@ -8,13 +8,14 @@ from sfa.assiah.sinks import MaljutSink
 from sfa.briah.contracts import RunContract
 from sfa.yetzirah.engine import SephiroticEngine, get_daat_context
 from sfa_ai.guardrails import CompositeGuevuraGuard, PlanRule
-from sfa_ai.harness import render_untrusted_observations
+from sfa_ai.harness import ToolFailure, render_untrusted_observations
 from sfa_ai.models import AgentPlan, AgentState, LLMPlanner, ToolCall
 
 MAX_APPROVED_HISTORY = 256
 MAX_ENTROPY_TRACES = 64
 
-ToolExecutor = Callable[[ToolCall], str]
+# Un ejecutor devuelve la salida de la herramienta o un fallo estructurado (`gate.invoke`).
+ToolExecutor = Callable[[ToolCall], str | ToolFailure]
 
 
 class AgentShinReconciler:
@@ -202,7 +203,8 @@ class SwarmOrchestrator:
     ) -> tuple[bool, tuple[str, ...]]:
         """Bucle ReAct acotado: cada paso aprobado en Guevura se ejecuta y su salida retroalimenta Jesed.
 
-        Devuelve True solo cuando un paso unico marca `FINAL`; al agotar los turnos devuelve False.
+        Devuelve True solo cuando un paso unico marca `FINAL` y su herramienta no fallo; al agotar los
+        turnos devuelve False. Un `ToolFailure` no recuperable termina el bucle en ese momento.
         """
         observations: list[str] = []
         for turn in range(1, max_observation_turns + 1):
@@ -222,11 +224,20 @@ class SwarmOrchestrator:
 
             plan = outcome.state.pending_plan
 
+            failed = False
             for step in plan.steps:
                 obs = tool_executor(step)
+                if isinstance(obs, ToolFailure):
+                    failed = True
+                    observations.append(f"[Turn {turn} | {step.tool_name}] {obs.as_observation()}")
+                    if not obs.recoverable:
+                        # Reintentar no lo arregla: el bucle termina sin converger.
+                        return False, tuple(observations)
+                    continue
                 observations.append(f"[Turn {turn} | {step.tool_name}] {obs}")
 
-            if len(plan.steps) == 1 and plan.steps[0].reasoning.startswith("FINAL"):
+            # Un turno con algun fallo de herramienta no converge, aunque su plan sea FINAL.
+            if not failed and len(plan.steps) == 1 and plan.steps[0].reasoning.startswith("FINAL"):
                 return True, tuple(observations)
 
         return False, tuple(observations)
