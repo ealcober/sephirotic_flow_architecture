@@ -102,7 +102,7 @@
   3. **Implementación.** En las ramas `win32` de `engine.py` y `sinks.py`, la llamada con `LK_LOCK` pasa a un bucle: `msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)`; si lanza `OSError` con `errno` igual a `EACCES` o `EDEADLK`, `time.sleep(0.01)` y otra vez.
   4. **Tests.** `test_p04_waiter_gets_the_lock_when_the_holder_releases` (retención de 1 segundo, corre en las dos plataformas) y `test_p04_lock_outlasts_ten_seconds_on_windows` (retención de 12 segundos, solo en `win32`). **Aceptación:** en Windows 11, `python docs/plans/02-sondas/sonda_cerrojo.py 12` imprime «obtenido sin excepcion» en sus dos líneas, y `pytest tests/test_plan_02.py -k p04` pasa en las dos plataformas.
   5. **Documentación.** Ninguna si las dos plataformas quedan iguales: la frase «verified on Linux and on Windows 11» pasa a ser cierta también bajo contención larga.
-  - **Cierre.** Verificado con la sonda en Linux (12,0 s, sin excepción) y en Windows 11 (`OSError` a los 9,1 s). La predicción se cumple. Queda el paso del titular tras implementar: repetir la sonda en Windows, que no bloquea.
+  - **Cierre.** Verificado con la sonda en Linux (12,0 s, sin excepción) y en Windows 11 (`OSError` a los 9,1 s). La predicción se cumple. Tras implementar, la sonda repetida en Windows 11 obtiene los dos cerrojos a los 12,0 s sin excepción (§9). No queda nada abierto.
 - **Estado:** IMPLEMENTADO
 
 #### P5. La rama de fallo en cerrado del aislamiento de red no tiene test
@@ -482,8 +482,6 @@ Heredadas del §10 del plan 01. No tienen punto porque dependen de entornos que 
 - Que ningún usuario del motor tenga un Guevurá no determinista: el corte por estancamiento compara huellas de defectos y da por hecho que el mismo candidato produce el mismo veredicto. Por eso `stall_patience` nace desactivado en el motor.
 - Windows con Python 3.12 y 3.14: la máquina de medición solo tiene la 3.13 (P12). Lo resolvería repetir el gate con esos intérpretes.
 - Los valores `xhigh` y `max` de `reasoning_effort` (P10): retirados sin medir. Lo resolvería `sonda_reasoning_effort.py` con una clave.
-- Que el bucle con `LK_NBLCK` del P4 espere en Windows lo mismo que `flock` en Linux: está escrito desde Linux y lo resolverá repetir `sonda_cerrojo.py` en Windows tras la implementación.
-- El gate de Windows 11 sobre el código de este plan: la última medición es anterior. Lo resolverá repetir el protocolo del P27 del plan 01 sobre el commit de implementación.
 
 - La tabla de nombres hebreos, colores (escala de la Reina) y planetas del P13 procede del conocimiento del agente, no del repositorio. La resuelve el repaso del titular antes de implementar.
 - El P16 está medido contra SQLite; en PostgreSQL y MySQL lo resolverá repetir `sonda_sql_motores.py` con los vectores nuevos.
@@ -547,7 +545,25 @@ Ejecución de `challenge-implementar` en el orden del §4, sobre `main`, en un �
 
 **Qué queda abierto.**
 
-- **Windows, pasos del titular:** repetir `sonda_cerrojo.py` (P4) y el protocolo del gate sobre el commit de implementación. Hasta entonces, lo que este plan cambia en las ramas `win32` está sin ejecutar (§5).
+- **Windows:** medido tras la implementación; el resultado está en el §9.
 - **Publicación, pasos del titular (P14):** aprobar la etiqueta `v1.2.0` sobre el commit del sello y cambiar la visibilidad.
 - **Historial:** el nombre de usuario de Windows y los dos correos siguen en commits anteriores.
 - **Sin bloqueos.** El plan se cierra con `/challenge-revision` sobre este commit.
+
+---
+
+## 9. Medición en Windows 11 tras la implementación (2026-12-23)
+
+Ejecutada por el titular sobre `348e69b` (commit `3ef3345`), en Windows 11 10.0.26300 con Python 3.13.14.
+
+| Medición | Resultado |
+| :-- | :-- |
+| [`sonda_cerrojo_win11.out`](02-sondas/sonda_cerrojo_win11.out) (P4) | Con el cerrojo retenido 12 s por otro proceso, `ipc_lock()` y `materialize()` lo obtienen a los 12,0 s sin excepción. Antes del P4: `OSError` a los 9,1 s |
+| [`gate-win11.out`](02-sondas/gate-win11.out): mypy | Sin errores en 52 ficheros |
+| ruff | `All checks passed!` |
+| pytest | 274 passed, 17 skipped, 0 failed |
+| 8 ejemplos | `exit=0` en los 8 |
+
+- Los 17 tests saltados dependen de POSIX: 16 por el sandbox (entre ellos el nuevo `test_p05_*`) y 1 por borrar un fichero abierto.
+- `test_p04_lock_outlasts_ten_seconds_on_windows`, que solo corre en Windows, pasa; también `test_p03_*`, `test_p34_*` y los 10 comandos del README.
+- Las dos predicciones que quedaban en el §5 sobre Windows se cumplen y salen del registro.
