@@ -806,7 +806,7 @@ Lo que las auditorías 01 y 02 dejaron como restricción documentada, afirmació
      - **Aceptación:** en Linux, `pytest tests/test_plan_01.py -k p27` pasa y `pytest` completo pasa con 0 tests saltados. En Windows 11, `gate-win11.out` muestra mypy sin errores, ruff limpio, `pytest` con 0 fallos y saltados solo los tests que dependen de POSIX, y los 7 ejemplos con `exit=0`.
   5. **Documentación.** README (plataformas) y `claude.md` §3.5. Hasta que exista `gate-win11.out` en verde: «`SubprocessPythonSandbox` requires POSIX and refuses to be built elsewhere. The `msvcrt` branches of the WAL and `ZeroGCBuffer` ship without test coverage.» Con el gate en verde, la segunda frase pasa a: «The WAL and `ZeroGCBuffer` are verified on Linux and on Windows 11.»
   - **Cierre.** Verificado por lectura de `sandbox.py:44` y con la sonda S15. Se cayó que el pendiente de Windows fueran solo las ramas `msvcrt`: el sandbox no puede funcionar allí. Queda abierto el paso del titular: ejecutar el protocolo tras la implementación.
-- **BLOQUEO:** la mitad de Windows del criterio de aceptación está sin ejecutar: no existe `docs/plans/01-sondas/gate-win11.out`. La mitad de Linux está auditada (`pytest tests/test_plan_01.py -k p27`: 2 passed; suite completa con 0 saltados; mutaciones `P27`, `P27-conftest` y `P27-markers` detectadas). Lo resuelve el titular ejecutando el protocolo de este punto en Windows 11 sobre el último commit de `main`; con esa salida en verde, el punto pasa a `AUDITADO`.
+- **BLOQUEO:** el gate de Windows 11 todavía no está en verde. Medido en [`gate-win11.out`](01-sondas/gate-win11.out) sobre `511bf21` (Windows 11 10.0.26300, Python 3.13.14): mypy sin errores en 47 ficheros, ruff limpio, 220 passed, 16 skipped, **1 failed**, 7 ejemplos con `exit=0`. El fallo es `test_p14_ipc_consumer_process_does_not_unlink_segment`: su subproceso recibía solo `PYTHONPATH` y, sin `SYSTEMROOT`, `asyncio` no carga Winsock (`WinError 10106`). Ronda 1 de remediación: el test pasa `SYSTEMROOT` cuando existe. Ese arreglo no se puede ejecutar en Linux: lo resuelve el titular repitiendo el protocolo en Windows 11 sobre el último commit de `main`; con 0 fallos, el punto pasa a `AUDITADO`, se retiran los seis `pragma: no cover` y la frase de plataformas pasa a su segunda forma.
 - **Estado:** BLOQUEO
 
 #### P28. Los vectores SQL de PostgreSQL y MySQL solo están razonados, no ejecutados
@@ -937,7 +937,7 @@ Cada test nuevo se verifica por reversión real antes de dar su punto por cerrad
 
 - Que `os.unshare(CLONE_NEWUSER | CLONE_NEWNET)` esté disponible fuera de este host. Solo se midió aquí (Linux 7.3, Python 3.14); en contenedores o kernels con los espacios de nombres de usuario deshabilitados falla, y por eso el P9 nace desactivado.
 - La rama de fallo en cerrado del P9 (código 125) no tiene test: no hay forma portable de hacer fallar `os.unshare` sin privilegios.
-- Todo lo relativo a Windows (P27), hasta que llegue `gate-win11.out`. Predicciones escritas antes de medir: los únicos tests que no pueden correr allí son los 6 de la sonda S15; los subprocesos de test que pasan un entorno mínimo (`env={"PYTHONPATH": …}`, `test_audit_2026_11_25.py:487`) pueden fallar por la falta de `SYSTEMROOT`; y `msvcrt.locking` con `LK_LOCK` reintenta durante unos 10 segundos antes de lanzar `OSError`, en lugar de esperar sin límite como `flock`. Si alguna predicción falla, se corrige en la ronda de remediación del P27. Predicciones añadidas al implementar, también sin medir: `test_p23_consumer_fails_without_owner_lock_file` se salta fuera de POSIX porque borra un fichero abierto; los dos `test_p09_*` se saltan solos porque `os.unshare` no existe; `test_ex03_shares_buffer_across_processes` pasa con `msvcrt.locking` porque cada sección crítica dura microsegundos; y `test_p21_*` pasa con `http.server` sobre la interfaz local. De los tests añadidos en la revisión: `test_p08_parent_exception_leaves_no_child_running` se salta (nombra el constructor del sandbox) y `test_p10_concurrent_calls_with_one_action_id_run_the_effect_once` pasa con `msvcrt.locking`.
+- De Windows (P27), tras la medición de [`gate-win11.out`](01-sondas/gate-win11.out): que el arreglo del entorno del subproceso de `test_p14_ipc_consumer_process_does_not_unlink_segment` lo deje en verde (se escribió en Linux, donde `SYSTEMROOT` no existe), y el comportamiento de `msvcrt.locking` con `LK_LOCK` bajo una contención de más de 10 segundos, que ningún test provoca. El resto de las predicciones está contrastado en el §15.
 - El comportamiento de los vectores SQL en versiones de PostgreSQL y MySQL distintas de las medidas (16.16 y 8.0.46), y en otros motores (MariaDB, SQL Server, Oracle). La revisión repitió la sonda en esas dos versiones con el mismo resultado: 0 vectores aceptados por el guard.
 - Que los valores `xhigh` y `max` de `reasoning.effort` existan en la API. El nombre del modelo, `gpt-6.1-sol`, lo confirma el titular (P29); el agente no lo ha medido.
 - Que un Guevurá no determinista no exista entre los usuarios del motor: el corte por estancamiento del P3 usa la huella de defectos y da por hecho que el mismo candidato produce el mismo veredicto.
@@ -1001,7 +1001,7 @@ Caídas durante la revisión (2026-12-23):
 
 ## 12. Bloqueos abiertos
 
-Uno, abierto por la revisión: **P27**, a la espera de `gate-win11.out` (el titular ejecuta el protocolo en Windows 11). Los cuatro que había antes se resolvieron con decisiones del titular el 2026-12-23:
+Uno, abierto por la revisión: **P27**, a la espera de un gate de Windows 11 en verde: la primera medición dio 1 fallo de 237, ya remediado y pendiente de repetir (§15). Los cuatro que había antes se resolvieron con decisiones del titular el 2026-12-23:
 
 | Punto | Decisión | Cómo queda |
 | :-- | :-- | :-- |
@@ -1117,3 +1117,42 @@ Con el P27 en `AUDITADO` y el P33 resuelto, una nueva pasada de `/challenge-revi
 - `SephiroticGraphRuntime`: cuando un nodo bloquea o falla, los resultados restantes de esa oleada no se aplican ni se trazan; sus ejecuciones sí se cuentan.
 - `GraphRunResult.package` es el paquete del último nodo en orden topológico: un grafo con varios sumideros obtiene el de los demás con `approval_package(node_id)`.
 - `measure_hot_loop` cuenta los bytes vivos asignados en las líneas de `step()`; un cambio en esa medición tiene que seguir haciendo fallar a `test_zero_gc_measurement_detects_a_step_that_retains_memory`.
+
+---
+
+## 15. Medición en Windows 11 (P27, 2026-12-23)
+
+Protocolo del P27 ejecutado por el titular en Windows 11 nativo, sobre `511bf21`. Salida: [`gate-win11.out`](01-sondas/gate-win11.out) (commit `dd9e8a3`). Entorno: Windows 11 10.0.26300, Python 3.13.14.
+
+| Paso | Resultado |
+| :-- | :-- |
+| `mypy src tests examples benchmarks` | Sin errores en 47 ficheros |
+| `ruff check .` | `All checks passed!` |
+| `pytest -v -rs -p no:cacheprovider` | 220 passed, 16 skipped, **1 failed** |
+| 7 ejemplos | `exit=0` en los 7 |
+
+### 15.1 Predicciones del §10 frente a lo medido
+
+| Predicción (escrita antes de medir) | Medido | Veredicto |
+| :-- | :-- | :-- |
+| Solo se saltan los tests que dependen de POSIX | 15 saltados con el motivo «requiere POSIX: el sandbox acota con RLIMIT» y 1 con «borrar un fichero abierto solo es posible en POSIX» | Se cumple |
+| Los subprocesos de test con entorno mínimo pueden fallar por la falta de `SYSTEMROOT` | `test_p14_ipc_consumer_process_does_not_unlink_segment` falla con `WinError 10106` al importar `asyncio` | Se cumple: es el único fallo |
+| `test_p23_consumer_fails_without_owner_lock_file` se salta | Saltado | Se cumple |
+| Los dos `test_p09_*` se saltan solos porque `os.unshare` no existe | Saltados, pero por `conftest.py`: nombran el constructor del sandbox | Resultado previsto, mecanismo distinto |
+| `test_ex03_shares_buffer_across_processes` pasa con `msvcrt.locking` | Pasa | Se cumple |
+| `test_p21_*` pasa con `http.server` local | Pasan los dos | Se cumple |
+| `test_p08_parent_exception_leaves_no_child_running` se salta | Saltado | Se cumple |
+| `test_p10_concurrent_calls_with_one_action_id_run_the_effect_once` pasa | Pasa | Se cumple |
+| `test_p27_sandbox_requires_posix` corre fuera de POSIX | Pasa | Se cumple |
+
+Las ramas `msvcrt` del WAL y de `ZeroGCBuffer` quedan ejercitadas por primera vez: pasan en Windows los tests del WAL, `test_p15_ipc_lock_serializes_threads_sharing_a_buffer`, `test_p15_owner_close_removes_ipc_lock_file` y el reparto entre procesos de `ex03`.
+
+### 15.2 Remediación, ronda 1
+
+- **Fallo:** `tests/test_audit_2026_11_25.py::test_p14_ipc_consumer_process_does_not_unlink_segment`. Su subproceso recibía `env={"PYTHONPATH": src_dir}`. Es un defecto del test: el código de producción que comparte el buffer entre procesos (`ex03`) hereda el entorno y pasa.
+- **Parche:** el test añade `SYSTEMROOT` al entorno del subproceso cuando existe. De los tres subprocesos con entorno mínimo de la suite, es el único que corre en Windows; los otros dos pertenecen a tests del sandbox, que allí se saltan.
+- **Verificación:** en Linux el test pasa con `SYSTEMROOT` ausente y con `SYSTEMROOT` puesto. En Windows está sin ejecutar: lo confirma una segunda corrida del protocolo.
+
+### 15.3 Lo que falta para cerrar el P27
+
+Una corrida del protocolo en Windows 11 sobre el último commit de `main` con 0 fallos. Con ella: el P27 pasa a `AUDITADO`, se retiran los seis `pragma: no cover` de las ramas `win32` y la frase de plataformas de README y `claude.md` pasa a «The WAL and `ZeroGCBuffer` are verified on Linux and on Windows 11.»

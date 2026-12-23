@@ -146,6 +146,6 @@ La línea base antes de la integración era de 128 tests; la integración añade
 
 ## 7. Abierto
 
-- **Windows (P27).** El titular ejecuta el protocolo del P27 sobre el último commit de `main` y aporta `docs/plans/01-sondas/gate-win11.out`. Hasta entonces, lo que la documentación dice de Windows es lo que el plan registra como predicción en su §10.
+- **Windows (P27).** Medido en `docs/plans/01-sondas/gate-win11.out` (Windows 11, Python 3.13.14): mypy y ruff limpios, 220 passed, 16 skipped, 1 failed, 7 ejemplos con `exit=0`. El fallo, `test_p14_ipc_consumer_process_does_not_unlink_segment`, es del entorno del subproceso del test (falta `SYSTEMROOT`) y está remediado; falta repetir el protocolo para confirmarlo.
 - **Punto nuevo anotado en el plan, sin implementar:** P33 (el *harness* de `sfa_ai` no tiene ningún ejemplo ejecutable). El P32 (la medición de heap de `ex03`) está resuelto: `measure_hot_loop` agrupa por línea y `test_zero_gc_measurement_detects_a_step_that_retains_memory` fija que sabe fallar.
 - **Sello.** La revisión audita 31 puntos (P1 a P26, P28 a P32). El sello espera a la salida de Windows 11 del P27 y a que el P33 se implemente o pase a otro plan.

@@ -484,7 +484,8 @@ def test_p14_ipc_consumer_process_does_not_unlink_segment() -> None:
             [sys.executable, "-c", consumer],
             capture_output=True,
             text=True,
-            env={"PYTHONPATH": src_dir},
+            # Entorno minimo; en Windows, sin SYSTEMROOT asyncio no carga Winsock (WinError 10106).
+            env={"PYTHONPATH": src_dir, **{k: os.environ[k] for k in ("SYSTEMROOT",) if k in os.environ}},
             timeout=30,
         )
         assert proc.returncode == 0, proc.stderr
