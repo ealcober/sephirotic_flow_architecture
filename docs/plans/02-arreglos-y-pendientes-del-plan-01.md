@@ -232,10 +232,11 @@
   1. **Challenge.** El proyecto declara `requires-python = ">=3.12"` y en Linux se verifica con 3.12 y 3.14. En Windows solo consta 3.13. La versión que más importa es 3.12, el suelo declarado: es la única en la que `ZeroGCBuffer` toma la rama sin el parámetro `track` de `SharedMemory`.
   2. **Verificación.** Predicción escrita antes de medir: el gate pasa en las dos versiones con los mismos 16 tests saltados. Se intentó el 2026-12-23: la máquina de Windows solo tiene Python 3.13 de Microsoft Store, sin lanzador `py`, y la sesión no instala intérpretes por su cuenta.
      - **Decisión del titular (2026-12-23):** el punto se cierra dejando escrito que en Windows la versión verificada es la 3.13. Sin bloqueos.
+     - **Medición posterior al sello (2026-12-23):** el titular instaló Python 3.12 y 3.14 en la máquina de Windows y el gate pasa con los dos (§11). La frase nombra las tres versiones.
   3. **Implementación.** Ninguna de código: solo la frase de plataformas.
-  4. **Tests.** Ninguno nuevo. **Aceptación:** `grep -c "Windows 11 (Python 3.13)" README.md claude.md` devuelve 1 en cada fichero.
-  5. **Documentación.** README (plataformas) y `claude.md` §3.5: «The WAL and `ZeroGCBuffer` are verified on Linux (Python 3.12 and 3.14) and on Windows 11 (Python 3.13).»
-  - **Cierre.** Verificado contra `pyproject.toml:10` y la cabecera de `gate-win11.out`. Se cayó medir 3.12 y 3.14 en Windows: la máquina no los tiene. No queda nada abierto.
+  4. **Tests.** Ninguno nuevo. **Aceptación:** `grep -c "Windows 11 (Python 3.12, 3.13 and 3.14)" README.md claude.md` devuelve 1 en cada fichero.
+  5. **Documentación.** README (plataformas) y `claude.md` §3.5: «The WAL and `ZeroGCBuffer` are verified on Linux (Python 3.12 and 3.14) and on Windows 11 (Python 3.12, 3.13 and 3.14).»
+  - **Cierre.** Verificado contra `pyproject.toml:10` y la cabecera de `gate-win11.out`. Se cayó medir 3.12 y 3.14 en Windows durante la ampliación, porque la máquina no los tenía; se midieron después del sello (§11). No queda nada abierto.
 - **Estado:** AUDITADO
 
 ### 2.5 Presentación y publicación
@@ -481,14 +482,14 @@ Heredadas del §10 del plan 01. No tienen punto porque dependen de entornos que 
 - El comportamiento de los vectores SQL en versiones de PostgreSQL y MySQL distintas de 16.16 y 8.0.46, y en otros motores. Lo resolvería repetir `docs/plans/01-sondas/sonda_sql_motores.py` con esos paquetes.
 - Que ningún usuario del motor tenga un Guevurá no determinista: el corte por estancamiento compara huellas de defectos y da por hecho que el mismo candidato produce el mismo veredicto. Por eso `stall_patience` nace desactivado en el motor.
 - En MySQL sobre Linux los nombres de tabla distinguen mayúsculas: una tabla que solo difiera en mayúsculas de una permitida (`USERS` frente a `users`) pasa el guard, que compara en minúsculas lo no entrecomillado. Exige que esa tabla exista; lo resolvería comparar siempre la grafía exacta, que rechazaría consultas legítimas en PostgreSQL.
-- El gate de Windows 11 está medido sobre `348e69b`; los cambios de la revisión (guard SQL, validación de `lock_dir`, forma canónica) son de lógica común a las dos plataformas y no se han vuelto a medir allí.
-- Windows con Python 3.12 y 3.14: la máquina de medición solo tiene la 3.13 (P12). Lo resolvería repetir el gate con esos intérpretes.
 - Los valores `xhigh` y `max` de `reasoning_effort` (P10): retirados sin medir. Lo resolvería `sonda_reasoning_effort.py` con una clave.
 
 - La tabla de nombres hebreos, colores (escala de la Reina) y planetas del P13 procede del conocimiento del agente, no del repositorio. La resuelve el repaso del titular antes de implementar.
 - El P16 está medido contra SQLite; en PostgreSQL y MySQL lo resolverá repetir `sonda_sql_motores.py` con los vectores nuevos.
 
 Fuera de este plan, por irreversible: el whitepaper consta en git como borrado más alta en el commit `3e5bf07`; separarlo exigiría reescribir historial publicado.
+
+Fuera de este plan, un defecto con fecha para el plan 03: `pyproject.toml` declara `license = { text = "MIT" }`, y `setuptools` avisa de que esa forma deja de admitirse el 2027-02-18 (visto al instalar en Windows con Python 3.14 y reproducido en Linux con `pip wheel`). El remedio es la cadena SPDX `license = "MIT"` con `setuptools>=77`; cambia el empaquetado y hay que verificarlo instalando en las dos plataformas.
 
 Fuera de este plan, como candidatos a un plan 03 de evolución (no son defectos): argumentos opcionales en `ToolSpec`; compactación de `IdempotentActionLog`; una puerta de aprobación humana dentro de la librería; `redo()` con efectos externos; un segundo paquete opcional de adaptadores para Assiah; y los alias de nomenclatura que propone el informe externo.
 
@@ -641,3 +642,17 @@ Todos se cerraron en la primera ronda. El H1 se encontró buscando a propósito 
   - Lo que queda sin medir está en el §5; las mejoras que no son defectos, en la lista de candidatos a un plan 03.
 
 ---
+
+## 11. Después del sello (2026-12-23)
+
+- **Gate en Windows 11 con Python 3.12 y 3.14**, ejecutado por el titular sobre `e6c9867`, el commit del sello (commit `eefa770`):
+
+  | | Python 3.12.10 | Python 3.14.11 |
+  | :-- | :-- | :-- |
+  | mypy | Sin errores en 52 ficheros | Sin errores en 52 ficheros |
+  | ruff | `All checks passed!` | `All checks passed!` |
+  | pytest | 284 passed, 17 skipped, 0 failed | 284 passed, 17 skipped, 0 failed |
+  | 8 ejemplos | `exit=0` en los 8 | `exit=0` en los 8 |
+
+  Salidas: [`gate-win11-py312.out`](02-sondas/gate-win11-py312.out) y [`gate-win11-py314.out`](02-sondas/gate-win11-py314.out). Con ellas, el código sellado queda medido en Windows, incluidos los cambios de la revisión, y salen del §5 las dos afirmaciones que quedaban sobre Windows. README y `claude.md` nombran las tres versiones.
+- **Etiqueta `v1.2.0`**, aprobada por el titular: se crea sobre el commit que añade este apartado, que es el del sello más las salidas de Windows y la frase de plataformas, sin cambios de código.
