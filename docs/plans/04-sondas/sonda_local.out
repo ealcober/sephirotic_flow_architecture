@@ -1,0 +1,15 @@
+commit: 1301f78 | python 3.14.5
+== P1. Dos instancias de IdempotentActionLog sobre el mismo fichero
+  a) hoy       dos instancias, una accion: execute -> (True, True), efectos = 2
+  a) prototipo dos instancias, una accion: execute -> (True, False), efectos = 1
+  b) hoy       dos procesos, 300 acciones: codigos [0, 0], efectos = 600, acciones repetidas = 300, committed al reabrir = 300
+  b) prototipo dos procesos, 300 acciones: codigos [0, 0], efectos = 300, acciones repetidas = 0, committed al reabrir = 300
+  c) hoy       2000 acciones, una instancia, sin fsync: 181.2 us por execute
+  c) prototipo 2000 acciones, una instancia, sin fsync: 180.2 us por execute
+  d) prototipo dos instancias alternas, 200 acciones, sin fsync: 2295.3 us por execute
+  d) prototipo dos instancias alternas, 400 acciones, sin fsync: 4250.8 us por execute
+== P3. Bloques python del README
+  bloques python: 2
+  bloque 1: se ejecuta y sus assert pasan
+  bloque 2 con transporte falso: approved = True, llamadas HTTP = 1, sandbox = SandboxExecutionResult(success=True, stdout='6', stderr='', returncode=0)
+carpeta temporal borrada

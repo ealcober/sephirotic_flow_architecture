@@ -1,0 +1,19 @@
+tablas y version de Firebird: TRIM =============================== users USERS RDB$GET_CONTEXT =============================================================================== 3.0.11
+
+allowed_tables = ['users']
+consulta                   Firebird         guard
+SELECT * FROM users        USERS            ACEPTA  <-- HUECO
+SELECT * FROM USERS        USERS            bloquea
+SELECT * FROM "USERS"      USERS            bloquea
+SELECT * FROM "users"      users            ACEPTA
+consultas que el guard acepta y leen una tabla no permitida: 1
+
+allowed_tables = ['USERS']
+consulta                   Firebird         guard
+SELECT * FROM users        USERS            bloquea
+SELECT * FROM USERS        USERS            bloquea
+SELECT * FROM "USERS"      USERS            ACEPTA
+SELECT * FROM "users"      users            bloquea
+consultas que el guard acepta y leen una tabla no permitida: 0
+
+celdas que no coinciden con la prediccion: 0 | base borrada | python 3.14.5
