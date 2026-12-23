@@ -1,4 +1,4 @@
-commit: 511bf2192df8089e9b41fcfc58aec677ff25c5b5
+commit: c9710c3ce4ed05a3a18c5f98207535d015858ed7
 platform: nt win32 Windows-11-10.0.26300-SP0
 ===== python --version =====
 Python 3.13.14
@@ -271,29 +271,26 @@ ____________ test_p14_ipc_consumer_process_does_not_unlink_segment ____________
                 [sys.executable, "-c", consumer],
                 capture_output=True,
                 text=True,
-                env={"PYTHONPATH": src_dir},
+                # Entorno minimo; en Windows, sin SYSTEMROOT asyncio no carga Winsock (WinError 10106).
+                env={"PYTHONPATH": src_dir, **{k: os.environ[k] for k in ("SYSTEMROOT",) if k in os.environ}},
                 timeout=30,
             )
 >           assert proc.returncode == 0, proc.stderr
 E           AssertionError: Traceback (most recent call last):
-E               File "<string>", line 1, in <module>
-E                 from sfa.atziluth.axioms import SephirotNode
-E               File "C:\Users\ealco\vscode_projs\sephirotic_flow_architecture\src\sfa\__init__.py", line 23, in <module>
-E                 from sfa.yetzirah.engine import (
-E                 ...<4 lines>...
-E                 )
-E               File "C:\Users\ealco\vscode_projs\sephirotic_flow_architecture\src\sfa\yetzirah\engine.py", line 3, in <module>
-E                 import asyncio
-E               File "C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0\Lib\asyncio\__init__.py", line 43, in <module>
-E                 from .windows_events import *
-E               File "C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0\Lib\asyncio\windows_events.py", line 8, in <module>
-E                 import _overlapped
-E             OSError: [WinError 10106] No se puede cargar o inicializar el proveedor de servicios solicitado
+E               File "<string>", line 3, in <module>
+E                 buf = ZeroGCBuffer(byte_size=80, name='wnsm_2f2da0cd', stride=8, create=False)
+E               File "C:\Users\ealco\vscode_projs\sephirotic_flow_architecture\src\sfa\yetzirah\engine.py", line 121, in __init__
+E                 self._ipc_lock_fh: BinaryIO = self._ipc_lock_path.open("a+b" if create else "r+b")
+E                                               ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               File "C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0\Lib\pathlib\_local.py", line 537, in open
+E                 return io.open(self, mode, buffering, encoding, errors, newline)
+E                        ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E             FileNotFoundError: [Errno 2] No such file or directory: 'C:\\WINDOWS\\Temp\\sfa_shm_wnsm_2f2da0cd.lock'
 E             
 E           assert 1 == 0
-E            +  where 1 = CompletedProcess(args=['C:\\Users\\ealco\\vscode_projs\\sephirotic_flow_architecture\\.venv\\Scripts\\python.exe', '-c', "from sfa.atziluth.axioms import SephirotNode\nfrom sfa.yetzirah.engine import ZeroGCBuffer\nbuf = ZeroGCBuffer(byte_size=80, name='wnsm_26a7e8a9', stride=8, create=False)\nprint(buf.slice_typed(level=0, node=SephirotNode.TIFERET, format_char='d')[0])\nbuf.close()\n"], returncode=1, stdout='', stderr='Traceback (most recent call last):\n  File "<string>", line 1, in <module>\n    from sfa.atziluth.axioms import SephirotNode\n  File "C:\\Users\\ealco\\vscode_projs\\sephirotic_flow_architecture\\src\\sfa\\__init__.py", line 23, in <module>\n    from sfa.yetzirah.engine import (\n    ...<4 lines>...\n    )\n  File "C:\\Users\\ealco\\vscode_projs\\sephirotic_flow_architecture\\src\\sfa\\yetzirah\\engine.py", line 3, in <module>\n    import asyncio\n  File "C:\\Program Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0\\Lib\\asyncio\\__init__.py", line 43, in <module>\n    from .windows_events import *\n  File "C:\\Program Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0\\Lib\\asyncio\\windows_events.py", line 8, in <module>\n    import _overlapped\nOSError: [WinError 10106] No se puede cargar o inicializar el proveedor de servicios solicitado\n').returncode
+E            +  where 1 = CompletedProcess(args=['C:\\Users\\ealco\\vscode_projs\\sephirotic_flow_architecture\\.venv\\Scripts\\python.exe', '-c', "from sfa.atziluth.axioms import SephirotNode\nfrom sfa.yetzirah.engine import ZeroGCBuffer\nbuf = ZeroGCBuffer(byte_size=80, name='wnsm_2f2da0cd', stride=8, create=False)\nprint(buf.slice_typed(level=0, node=SephirotNode.TIFERET, format_char='d')[0])\nbuf.close()\n"], returncode=1, stdout='', stderr='Traceback (most recent call last):\n  File "<string>", line 3, in <module>\n    buf = ZeroGCBuffer(byte_size=80, name=\'wnsm_2f2da0cd\', stride=8, create=False)\n  File "C:\\Users\\ealco\\vscode_projs\\sephirotic_flow_architecture\\src\\sfa\\yetzirah\\engine.py", line 121, in __init__\n    self._ipc_lock_fh: BinaryIO = self._ipc_lock_path.open("a+b" if create else "r+b")\n                                  ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File "C:\\Program Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0\\Lib\\pathlib\\_local.py", line 537, in open\n    return io.open(self, mode, buffering, encoding, errors, newline)\n           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nFileNotFoundError: [Errno 2] No such file or directory: \'C:\\\\WINDOWS\\\\Temp\\\\sfa_shm_wnsm_2f2da0cd.lock\'\n').returncode
 
-tests\test_audit_2026_11_25.py:490: AssertionError
+tests\test_audit_2026_11_25.py:491: AssertionError
 =========================== short test summary info ===========================
 SKIPPED [2] tests\test_audit_2026_11_25.py: requiere POSIX: el sandbox acota con RLIMIT (modulo resource)
 SKIPPED [4] tests\test_audit_2026_11_25.py:450: requiere POSIX: el sandbox acota con RLIMIT (modulo resource)
@@ -301,7 +298,7 @@ SKIPPED [2] tests\test_audit_2026_12_12.py: requiere POSIX: el sandbox acota con
 SKIPPED [1] tests\test_final_audit.py: requiere POSIX: el sandbox acota con RLIMIT (modulo resource)
 SKIPPED [6] tests\test_plan_01.py: requiere POSIX: el sandbox acota con RLIMIT (modulo resource)
 SKIPPED [1] tests\test_plan_01.py:1046: borrar un fichero abierto solo es posible en POSIX
-================== 1 failed, 220 passed, 16 skipped in 6.23s ==================
+================== 1 failed, 220 passed, 16 skipped in 5.64s ==================
 ===== exit=1 =====
 ===== ejemplos =====
 ex01_sudoku_kabbalistico exit=0
