@@ -4,7 +4,7 @@
 - **Origen:** decisión del titular: todo lo que el [plan 01](01-plan-integracion-harness-loops-graphs.md) dejó abierto pasa a este plan, para que aquel pueda sellarse.
 - **Estado del documento:** esqueleto. Cada punto trae su evidencia, verificada contra el código en la fecha; el challenge, la implementación, los tests y la documentación de cada uno se escriben con `/challenge-ampliar`.
 - **Reglas:** las del proyecto (`claude.md`, sección 1) y el invariante rector: Kéter, Jojmá y Biná actúan como una sola unidad y el flujo conserva la dirección del Tzimtzum.
-- **Evidencia medida:** sonda de solo lectura sobre `6410694` (Linux, Python 3.14). Sus cuatro resultados se citan en los puntos P2, P6, P7 y P8.
+- **Evidencia medida:** sonda de solo lectura sobre `6410694` (Linux, Python 3.14); sus cuatro resultados se citan en los puntos P2, P6, P7 y P8. La evidencia de P1, P13 y P14 se midió sobre `7f200b9`, el commit del sello del plan 01.
 
 ---
 
@@ -12,7 +12,7 @@
 
 | Punto | Origen en el plan 01 |
 | :-- | :-- |
-| P1 | Hueco del criterio de aceptación del P19: se ejecutó siempre con `PYTHONPATH=src:.` |
+| P1 | Hueco del criterio de aceptación del P19 (hallazgo H17 del sello): el gate se ejecuta siempre con `PYTHONPATH=src:.` |
 | P2 | Restricción anotada en el §14.4 (paquete del último nodo) |
 | P3 | Decisión que el P34 dejó al titular (`lock_dir`) |
 | P4 | Predicción del §10 sobre `msvcrt.locking`, sin medir |
@@ -24,6 +24,8 @@
 | P10 | Registro del §10: valores `xhigh` y `max` |
 | P11 | Registro del §10: coste de la segunda validación del P4 |
 | P12 | Registro del §10: Windows medido en una sola máquina |
+| P13 | Petición del titular (2026-12-23): tres SVG del Árbol de la Vida empotrados en el README |
+| P14 | Petición del titular (2026-12-23): control de secretos, completitud e integridad para publicar el repositorio |
 
 ---
 
@@ -31,12 +33,12 @@
 
 ### 2.1 Sesgo optimista
 
-#### P1. `python benchmarks/eval_workflows.py` falla tal como lo indica el README
-- **Evidencia:** el README lo lista como paso 4 de la verificación local, después de `pip install -e ".[dev]"` ([README.md:279](../../README.md#L279)). El script importa `examples.ex07_research_graph_pipeline.main` ([eval_workflows.py:13](../../benchmarks/eval_workflows.py#L13)) y `examples/` no forma parte del paquete instalado. Medido: `env -u PYTHONPATH .venv/bin/python benchmarks/eval_workflows.py` termina con `ModuleNotFoundError: No module named 'examples'`. Con `PYTHONPATH=src:.` termina con `exit=0`, y así se ejecutó en la implementación y en la revisión del plan 01. Los 7 ejemplos y `bench_zero_gc.py` sí corren sin `PYTHONPATH` (los 7 ejemplos, medidos también en `gate-win11.out`).
-- **Daño:** **hoy**: quien sigue el README encuentra un comando roto.
-- **Sesgo:** optimista: el plan 01 dio por cumplido el criterio del P19 sin ejecutarlo como está escrito.
-- **Falsación:** que el comando del README, sin `PYTHONPATH`, termine con `exit=0` en un entorno con el paquete instalado, y que un test lo ejecute así.
-- **Remedio (código y test):** que el script encuentre la raíz del repositorio por sí mismo, o que el README dé el comando que funciona; y un test que lance cada comando del bloque de verificación del README en un subproceso sin `PYTHONPATH`.
+#### P1. Ningún test ejecuta los comandos del README tal como están escritos
+- **Evidencia:** el sello del plan 01 encontró que el README daba `python benchmarks/eval_workflows.py`, que sin `PYTHONPATH` termina con `ModuleNotFoundError: No module named 'examples'` (hallazgo H17 de su §16). El README da ahora `python -m benchmarks.eval_workflows` ([README.md:279](../../README.md#L279)), medido con `exit=0` sin `PYTHONPATH`. La causa sigue ahí: el script importa `examples.ex07_research_graph_pipeline.main` ([eval_workflows.py:13](../../benchmarks/eval_workflows.py#L13)) y `examples/` no forma parte del paquete instalado, así que lanzado por ruta sigue fallando. El gate del proyecto se ejecuta siempre con `PYTHONPATH=src:.`, y por eso ni la implementación ni la primera revisión del plan 01 lo vieron. Los otros 8 comandos Python del bloque de verificación corren por ruta sin `PYTHONPATH` (medido; los 7 ejemplos, también en `gate-win11.out`).
+- **Daño:** camino abierto: un comando del README puede romperse sin que falle ningún test. Hoy, además, `eval_workflows.py` es el único ejecutable del repositorio que no se puede lanzar por ruta.
+- **Sesgo:** optimista: el plan 01 dio por cumplido el criterio del P19 sin ejecutarlo como estaba escrito.
+- **Falsación:** que un test lance cada comando Python del bloque de verificación del README, tal como está escrito y sin `PYTHONPATH`, y falle si alguno no termina con `exit=0`.
+- **Remedio (test, y código o documentación):** ese test; y decidir en el challenge si `eval_workflows.py` debe poder lanzarse por ruta como los demás o si el módulo es su única forma de ejecución.
 - **Estado:** PENDIENTE
 
 #### P2. El paquete de aprobación de un grafo con varios sumideros cubre solo uno
@@ -133,6 +135,34 @@
 - **Remedio (medición del titular):** repetir el protocolo con esas dos versiones.
 - **Estado:** PENDIENTE
 
+### 2.5 Presentación y publicación
+
+#### P13. El README explica la arquitectura con un diagrama ASCII y sin ninguna imagen
+- **Evidencia:** el único diagrama es un bloque de texto de 45 líneas ([README.md:50-94](../../README.md#L50-L94)). Fuera de los *badges*, el README no enlaza ninguna imagen (`grep` de `svg`, `png`, `<img` y `![`). `docs/diagrams/` existe, vacía y sin versionar. El bloque ASCII dibuja Kéter en una capa y Jojmá y Biná en otra, como tres cajas: no muestra la tríada como una unidad, que es el invariante rector, ni los retornos (*Or Jozer*).
+- **Daño:** documental, **hoy**: la pieza que explica la arquitectura es la más difícil de leer y no enseña sus dos ideas centrales.
+- **Sesgo:** neutro.
+- **Falsación:** que existan los tres SVG, que el README los empotre en orden, y que un test compare cada uno con `axioms.py`: los 10 nodos con su índice y su nombre, exactamente los 11 pares canónicos, Daát fuera de los nodos y las cuatro capas; y que cada fichero sea XML bien formado y autocontenido (sin *scripts* ni recursos externos).
+- **Remedio (diagramas, test y README):** petición del titular, tres SVG en `docs/diagrams/`:
+  1. **Básico y visual:** el Árbol de la Vida con los nombres y símbolos que intervienen en la arquitectura y la función de cada uno, y las cuatro capas (Atziluth, Briah, Yetzirah, Assiah) con la suya.
+  2. **Flujo:** la misma figura explicando el descenso 0 → 9, los retornos, el Tzimtzum y el rol arquitectónico de cada etapa, con la tríada superior como una sola unidad.
+  3. **Ingeniería:** la versión completa, que sustituye al diagrama ASCII.
+  
+  Los tres van empotrados en el README, en ese orden.
+- **Estado:** PENDIENTE
+
+#### P14. El repositorio es privado y no ha pasado un control de publicación
+- **Evidencia (medida el 2026-12-23):**
+  - **Visibilidad:** `gh repo view` devuelve `PRIVATE`, licencia MIT. El objetivo del titular es publicarlo y dar el proyecto por cerrado.
+  - **Secretos:** una búsqueda por patrones de claves (`sk-…`, `AKIA…`, `ghp_…`, claves privadas PEM, `api_key = "…"`) no encuentra nada en el árbol ni en `git log --all -p`. Es una búsqueda por patrones, no una garantía.
+  - **Datos personales:** `docs/plans/01-sondas/gate-win11.out` contiene la ruta de usuario de Windows (2 líneas con `C:\Users\…`). El historial tiene dos direcciones de correo de autor (17 commits con una y 38 con la otra), y una de ellas aparece escrita en tres líneas de `docs/audits/2026-11-25/01-auditoria-completa-sfa-v1.1.0.md`.
+  - **Completitud:** 89 ficheros versionados, ninguno de `__pycache__` ni `egg-info`. Existen `LICENSE`, `CITATION.cff` y `README.md`; no existen `SECURITY.md`, `CONTRIBUTING.md` ni `.github/`. La descripción del repositorio en GitHub dice «Industrial-grade deterministic, fractal, and Zero-GC … anti-hallucination AI agent swarms» y lleva el *topic* `category-theory`; el README auditado no usa ninguno de esos términos.
+  - **Integridad:** `pyproject.toml` y `CITATION.cff` declaran 1.2.0 y la última etiqueta de git es `v1.1.0`.
+- **Daño:** camino abierto: publicar no se puede deshacer en la práctica, porque lo publicado se copia y se indexa.
+- **Sesgo:** optimista si se publica sin este control.
+- **Falsación:** una lista de comprobación ejecutable, con su salida guardada en el repositorio, en verde antes de cambiar la visibilidad.
+- **Remedio (control y decisiones del titular):** tres bloques. Secretos y datos personales, en el árbol y en el historial. Completitud: licencia, citación, README veraz, comandos ejecutables y metadatos del repositorio coherentes con la documentación. Integridad: gate en Linux y Windows, etiqueta `v1.2.0`, árbol limpio y `origin` al día. El cambio de visibilidad lo hace el titular, al final.
+- **Estado:** PENDIENTE
+
 ---
 
 ## 3. Decisiones y mediciones que solo puede dar el titular
@@ -143,6 +173,8 @@
 | P4 | Una medición en Windows 11 con el cerrojo retenido más de 10 segundos |
 | P10 | Una llamada real a la API con `xhigh` y con `max`, o la decisión de retirarlos |
 | P12 | El protocolo del gate en Windows con Python 3.12 y 3.14 |
+| P13 | Qué se entiende por «símbolos» en los diagramas: los identificadores del código, las letras hebreas, o los dos |
+| P14 | Qué hacer con las dos direcciones de correo del historial y con la ruta de usuario de `gate-win11.out`; la descripción y los *topics* del repositorio; si se añaden `SECURITY.md` y `CONTRIBUTING.md`; y el cambio de visibilidad |
 
 El resto de los puntos se puede ampliar e implementar sin esperar.
 
@@ -152,12 +184,14 @@ El resto de los puntos se puede ampliar e implementar sin esperar.
 
 Por dirección y magnitud del sesgo, y sin conflictos de fichero:
 
-**P1 → P2 → P5 → P6 → P7 → P8 → P9 → P11 → P3 → P4 → P10 → P12.**
+**P1 → P2 → P5 → P6 → P7 → P8 → P9 → P11 → P3 → P4 → P10 → P12 → P13 → P14.**
 
 - P1 y P2 van primero: sesgan hacia el optimismo y uno hace daño hoy.
 - P2, P7 y P8 tocan `graph.py`; van seguidos.
 - P9 va después de P8, porque el ejemplo nuevo usa la traza.
 - P3, P4, P10 y P12 esperan una decisión o una medición del titular.
+- P13 va después de todos los puntos de código: el diagrama de ingeniería dibuja la arquitectura tal como quede.
+- P14 es el último: es el control de cierre y se ejecuta sobre el estado final.
 
 ---
 
