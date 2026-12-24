@@ -153,7 +153,8 @@ if MODE == "--release":
             ("deteccion de secretos", status("secret_scanning") == "enabled"),
             ("proteccion de push", status("secret_scanning_push_protection") == "enabled"),
         ) if not ok]
-        check("seguridad del repositorio publico", not missing, "faltan: " + ", ".join(missing))
+        check("seguridad del repositorio publico", not missing,
+              "faltan: " + ", ".join(missing) if missing else "publico, con las tres opciones activas")
 
 print(f"\ncomprobaciones fallidas: {len(failures)}")
 sys.exit(1 if failures else 0)
