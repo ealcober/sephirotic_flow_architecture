@@ -32,6 +32,10 @@ class WalIntegrityError(RuntimeError):
     """Una linea completa del WAL no supera CRC32/cadena/JSON: el fichero se deja intacto."""
 
 
+class WalHeadMismatch(RuntimeError):
+    """La cabeza del WAL (LSN y hash de cola) no es la esperada: otro escritor anadio o compacto."""
+
+
 class MaljutSink(Protocol, Generic[VM]):
     def materialize(self, view_model: VM) -> None: ...
 
@@ -233,17 +237,40 @@ class WriteAheadLogSink:
         records: Sequence[str],
         force_sync: bool | None = None,
     ) -> int:
+        return self._append(records, force_sync, None)[0]
+
+    def append_if_head(
+        self,
+        records: Sequence[str],
+        expected_head: tuple[int, str],
+        force_sync: bool | None = None,
+    ) -> tuple[int, str]:
+        """Anade una trama solo si la cabeza es `expected_head`; si no, `WalHeadMismatch` sin escribir."""
+        return self._append(records, force_sync, expected_head)
+
+    def _sync_tail_locked(self) -> None:
+        current_stat: tuple[int, int] | None = None
+        if self._path.exists():
+            st = self._path.stat()
+            current_stat = (st.st_ino, st.st_size)
+        if current_stat != self._known_stat:
+            self._lsn, self._last_hash = self._read_tail_state()
+
+    def _append(
+        self,
+        records: Sequence[str],
+        force_sync: bool | None,
+        expected_head: tuple[int, str] | None,
+    ) -> tuple[int, str]:
         payload = json.dumps(list(records), ensure_ascii=False, separators=(",", ":"))
         crc = zlib.crc32(payload.encode("utf-8")) & 0xFFFFFFFF
         do_sync = (self._sync_mode == "always") if force_sync is None else force_sync
         with self._exclusive_file_lock():
             is_new_file = not self._path.exists()
-            current_stat: tuple[int, int] | None = None
-            if not is_new_file:
-                st = self._path.stat()
-                current_stat = (st.st_ino, st.st_size)
-            if current_stat != self._known_stat:
-                self._lsn, self._last_hash = self._read_tail_state()
+            self._sync_tail_locked()
+            # La comparacion y la escritura van bajo el mismo cerrojo: nadie escribe entre ellas.
+            if expected_head is not None and (self._lsn, self._last_hash) != expected_head:
+                raise WalHeadMismatch(f"cabeza {(self._lsn, self._last_hash)} en lugar de {expected_head}")
             next_lsn = self._lsn + 1
             chain_hash = self._compute_chain_digest(next_lsn, self._last_hash, payload)
             frame = f"{next_lsn}|{crc:08x}|{chain_hash}|{payload}\n"
@@ -258,7 +285,7 @@ class WriteAheadLogSink:
             self._lsn = next_lsn
             self._last_hash = chain_hash
             self._refresh_stat_locked()
-            return next_lsn
+            return next_lsn, chain_hash
 
     def flush_sync(self) -> None:
         with self._exclusive_file_lock():
@@ -283,10 +310,19 @@ class WriteAheadLogSink:
                 self._refresh_stat_locked()
             return self._lsn, self._last_hash
 
-    def compact(self, snapshot_records: Sequence[str], chunk_size: int = 256) -> int:
+    def compact(
+        self,
+        snapshot_records: Sequence[str],
+        chunk_size: int = 256,
+        expected_head: tuple[int, str] | None = None,
+    ) -> int:
         if chunk_size <= 0:
             raise ValueError("chunk_size debe ser mayor que cero.")
         with self._exclusive_file_lock():
+            if expected_head is not None:
+                self._sync_tail_locked()
+                if (self._lsn, self._last_hash) != expected_head:
+                    raise WalHeadMismatch(f"cabeza {(self._lsn, self._last_hash)} en lugar de {expected_head}")
             fd, tmp_name = tempfile.mkstemp(
                 dir=str(self._path.parent),
                 prefix=f".{self._path.name}.",
@@ -326,6 +362,15 @@ class WriteAheadLogSink:
             self._refresh_stat_locked()
             return batches
 
+    def recover_with_head(self) -> tuple[list[str], tuple[int, str]]:
+        """Los registros y la cabeza, leidos en la misma seccion critica."""
+        with self._exclusive_file_lock():
+            count, _, tail_hash, batches = self._scan_locked(collect=True)
+            self._lsn = count
+            self._last_hash = tail_hash
+            self._refresh_stat_locked()
+            return [record for batch in batches for record in batch], (count, tail_hash)
+
     def recover_records(self) -> list[str]:
         records: list[str] = []
         for batch in self.recover_batches():
@@ -357,14 +402,23 @@ class IdempotentActionLog:
     `execute_package` exige ademas la aprobacion humana de un paquete y la deja escrita con la accion.
     """
 
-    # ponytail: un proceso por registro; el estado en memoria se reconstruye al abrir. Varios
-    # procesos sobre el mismo log exigirian releer el WAL antes de cada execute().
+    # Varias instancias y procesos pueden compartir un log: cada escritura se condiciona a la cabeza
+    # del WAL (LSN y hash de cola) bajo su cerrojo exclusivo. ponytail: ante una escritura ajena se
+    # relee el log entero, O(n); con procesos que se alternan sobre un log grande, leer desde la
+    # posicion de la cabeza.
     def __init__(self, wal: WriteAheadLogSink) -> None:
         self._wal = wal
         self._lock = threading.Lock()
         self._states: dict[str, ActionState] = {}
         self._approvals: dict[str, Approval] = {}
-        for record in wal.recover_records():
+        self._head: tuple[int, str] = (0, GENESIS_HASH)
+        self._reload()
+
+    def _reload(self) -> None:
+        records, self._head = self._wal.recover_with_head()
+        self._states.clear()
+        self._approvals.clear()
+        for record in records:
             self._apply(record)
 
     def _apply(self, record: str) -> None:
@@ -397,10 +451,23 @@ class IdempotentActionLog:
             entry["approval"] = dataclasses.asdict(approval)
         return json.dumps(entry, sort_keys=True)
 
-    def _record(self, action_id: str, phase: str, approval: Approval | None = None) -> None:
+    def _write(self, action_id: str, phase: str, approval: Approval | None, guard: Callable[[], bool]) -> bool:
+        """Escribe si `guard()` se cumple sobre el estado del fichero. Devuelve False si deja de cumplirse."""
         record = self._encode(action_id, phase, approval)
-        self._wal.materialize(record)
-        self._apply(record)
+        while True:
+            if not guard():
+                # Una guarda que no se cumple solo es definitiva si la memoria esta al dia con el fichero.
+                if self._wal.head() == self._head:
+                    return False
+                self._reload()
+                continue
+            try:
+                self._head = self._wal.append_if_head([record], self._head)
+            except WalHeadMismatch:
+                self._reload()
+                continue
+            self._apply(record)
+            return True
 
     def state(self, action_id: str) -> ActionState:
         return self._states.get(action_id, "absent")
@@ -431,33 +498,34 @@ class IdempotentActionLog:
         # Comprobar y registrar PREPARED es atomico entre hilos: dos llamadas con el mismo id no
         # pueden ver las dos `absent`. El efecto corre fuera del cerrojo.
         with self._lock:
-            if self.state(action_id) != "absent":
+            if not self._write(action_id, "PREPARED", approval, lambda: self.state(action_id) == "absent"):
                 return False
-            self._record(action_id, "PREPARED", approval)
         effect(action_id)
         with self._lock:
-            self._record(action_id, "COMMITTED")
+            self._write(action_id, "COMMITTED", None, lambda: True)
         return True
 
     def resolve(self, action_id: str, committed: bool) -> None:
         """Cierra una accion en duda: la da por hecha, o la devuelve a `absent` para reintentarla."""
         with self._lock:
-            if self.state(action_id) != "prepared":
+            phase = "COMMITTED" if committed else "ABORTED"
+            if not self._write(action_id, phase, None, lambda: self.state(action_id) == "prepared"):
                 raise ValueError(f"La accion {action_id} no esta en duda: {self.state(action_id)}.")
-            self._record(action_id, "COMMITTED" if committed else "ABORTED")
 
     def compact(self) -> int:
         """Reescribe el log con un registro por accion que consta. Devuelve cuantas conserva."""
         with self._lock:
             # El fichero manda sobre la memoria: otra instancia pudo anadir acciones despues de abrir
             # esta, y compactar desde un estado desfasado las borraria.
-            self._states.clear()
-            self._approvals.clear()
-            for record in self._wal.recover_records():
-                self._apply(record)
-            records = [
-                self._encode(action_id, "COMMITTED" if state == "committed" else "PREPARED", self._approvals.get(action_id))
-                for action_id, state in self._states.items()
-            ]
-            self._wal.compact(records)
-            return len(records)
+            while True:
+                self._reload()
+                records = [
+                    self._encode(action_id, "COMMITTED" if state == "committed" else "PREPARED", self._approvals.get(action_id))
+                    for action_id, state in self._states.items()
+                ]
+                try:
+                    self._wal.compact(records, expected_head=self._head)
+                except WalHeadMismatch:
+                    continue
+                self._reload()
+                return len(records)

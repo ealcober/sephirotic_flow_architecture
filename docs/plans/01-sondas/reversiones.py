@@ -32,7 +32,7 @@ M: list[tuple[str, str, str, str, list[str]]] = [
     ("P7", "src/sfa_ai/reconciler.py", 'else f"{goal}\\n{render_untrusted_observations(observations)}"', 'else f"{goal}\\nOBSERVACIONES_PREVIAS:\\n" + "\\n".join(observations)', ["tests/test_plan_01.py", "-k", "p07"]),
     ("P8", "src/sfa_ai/sandbox.py", "                    if len(out[key.fd]) > self._max_output_bytes:\n", "                    if False:\n", ["tests/test_plan_01.py", "-k", "p08"]),
     ("P9", "src/sfa_ai/sandbox.py", '        ) if self._isolate_network else ""\n', '        ) if False else ""\n', ["tests/test_plan_01.py", "-k", "p09"]),
-    ("P10", "src/sfa/assiah/sinks.py", '            if self.state(action_id) != "absent":\n                return False\n', "", ["tests/test_plan_01.py", "-k", "p10"]),
+    ("P10", "src/sfa/assiah/sinks.py", 'lambda: self.state(action_id) == "absent"', "lambda: True", ["tests/test_plan_01.py", "-k", "p10"]),
     ("P11", "src/sfa/assiah/sinks.py", 'parsed = self._parse_frame(lines[-1] + b"\\n", expected_prev_hash=prev_hash)', 'parsed = self._parse_frame(lines[-1] + b"\\n")', ["tests/test_plan_01.py", "-k", "p11"]),
     ("P12", "src/sfa/assiah/sinks.py", "                if parsed is None or parsed[0] != count + 1:\n", "                if parsed is None:\n", ["tests/test_plan_01.py", "-k", "p12"]),
     ("P13", "src/sfa/atziluth/axioms.py", "            if src not in forward or dst not in flow_ancestors(forward, src):\n", "            if src not in forward:\n", ["tests/test_plan_01.py", "-k", "p13"]),
@@ -71,8 +71,9 @@ M: list[tuple[str, str, str, str, list[str]]] = [
     ("P6-blocking", "src/sfa_ai/harness.py", "is_blocking=not self.recoverable", "is_blocking=False", ["tests/test_plan_01.py", "-k", "p06 or p18"]),
     ("P6-duplicate", "src/sfa_ai/harness.py", "        if len(self._tools) != len(tools):\n", "        if False:\n", ["tests/test_plan_01.py", "-k", "p06"]),
     ("P8-kill", "src/sfa_ai/sandbox.py", "            if proc.poll() is None:\n                proc.kill()\n", "", ["tests/test_plan_01.py", "-k", "p08"]),
-    ("P10-lock", "src/sfa/assiah/sinks.py", '        with self._lock:\n            if self.state(action_id) != "absent":\n', '        if True:\n            if self.state(action_id) != "absent":\n', ["tests/test_plan_01.py", "-k", "p10"]),
-    ("P10-resolve", "src/sfa/assiah/sinks.py", '            if self.state(action_id) != "prepared":\n', "            if False:\n", ["tests/test_plan_01.py", "-k", "p10"]),
+    # P10-lock retirada (plan 04, P1): la escritura condicionada a la cabeza del WAL ya da el «como mucho
+    # una vez» entre hilos; el cerrojo de la instancia protege la coherencia de su memoria, que no se fija con un test.
+    ("P10-resolve", "src/sfa/assiah/sinks.py", 'lambda: self.state(action_id) == "prepared"', "lambda: True", ["tests/test_plan_01.py", "-k", "p10"]),
     ("P10-aborted", "src/sfa/assiah/sinks.py", "            self._states.pop(action_id, None)\n", "            pass\n", ["tests/test_plan_01.py", "-k", "p10"]),
     ("P10-phase", "src/sfa/assiah/sinks.py", '            raise WalIntegrityError(f"Fase de accion desconocida en {record!r}.")\n', "            pass\n", ["tests/test_plan_01.py", "-k", "p10"]),
     ("P10-id", "src/sfa/assiah/sinks.py", "json.dumps([run_id, node_id, artifact_version, tool_call_index])", "json.dumps([run_id, node_id, tool_call_index])", ["tests/test_plan_01.py", "-k", "p10"]),
@@ -140,14 +141,19 @@ M: list[tuple[str, str, str, str, list[str]]] = [
     ("03-P5", "src/sfa_ai/harness.py", "given - required - spec.optional_args", "given - required", ["tests/test_plan_03.py", "-k", "p5_"]),
     ("03-P6", "src/sfa/assiah/sinks.py", '"COMMITTED" if state == "committed" else "PREPARED"', '"PREPARED"', ["tests/test_plan_03.py", "-k", "p6_"]),
     ("03-P7-mismatch", "src/sfa/assiah/sinks.py", "        if approval is not None and approval.content_hash != package.artifact.content_hash:\n", "        if False:\n", ["tests/test_plan_03.py", "-k", "p7_"]),
-    ("03-P7-record", "src/sfa/assiah/sinks.py", '            self._record(action_id, "PREPARED", approval)\n', '            self._record(action_id, "PREPARED")\n', ["tests/test_plan_03.py", "-k", "p7_"]),
+    ("03-P7-record", "src/sfa/assiah/sinks.py", '_write(action_id, "PREPARED", approval,', '_write(action_id, "PREPARED", None,', ["tests/test_plan_03.py", "-k", "p7_"]),
     ("03-P7-compact", "src/sfa/assiah/sinks.py", '"PREPARED", self._approvals.get(action_id))', '"PREPARED", None)', ["tests/test_plan_03.py", "-k", "p7_"]),
     ("03-P7-aborted", "src/sfa/assiah/sinks.py", "            self._approvals.pop(action_id, None)\n", "            pass\n", ["tests/test_plan_03.py", "-k", "p7_"]),
     ("03-P7-approver", "src/sfa/briah/contracts.py", "        if not self.approver:\n", "        if False:\n", ["tests/test_plan_03.py", "-k", "p7_"]),
     # --- plan 03, revision
     ("03-P11", "src/sfa_ai/guardrails.py", 'table_scan_out.append(f" {cls.QUOTED_MARK}{unquoted} ")', "table_scan_out.append(cls.QUOTED_MARK + unquoted)", ["tests/test_plan_03.py", "-k", "p11_"]),
-    ("03-P6-stale", "src/sfa/assiah/sinks.py", "            for record in self._wal.recover_records():\n                self._apply(record)\n            records = [\n", "            records = [\n", ["tests/test_plan_03.py", "-k", "p6_"]),
+    ("03-P6-stale", "src/sfa/assiah/sinks.py", "            while True:\n                self._reload()\n                records = [\n", "            while True:\n                records = [\n", ["tests/test_plan_03.py", "-k", "p6_"]),
     ("03-P7-types", "src/sfa/assiah/sinks.py", "not all(isinstance(v, str) for v in dataclasses.astuple(approval))", "False", ["tests/test_plan_03.py", "-k", "p7_"]),
+    # --- plan 04
+    ("04-P1-cas", "src/sfa/assiah/sinks.py", "            if expected_head is not None and (self._lsn, self._last_hash) != expected_head:\n", "            if False:\n", ["tests/test_plan_04.py", "-k", "p1_"]),
+    ("04-P1-reload", "src/sfa/assiah/sinks.py", "            except WalHeadMismatch:\n                self._reload()\n                continue\n            self._apply(record)\n", "            except WalHeadMismatch:\n                return False\n            self._apply(record)\n", ["tests/test_plan_04.py", "-k", "p1_"]),
+    ("04-P1-stale", "src/sfa/assiah/sinks.py", "                if self._wal.head() == self._head:\n", "                if True:\n", ["tests/test_plan_04.py", "-k", "p1_"]),
+    ("04-P3", "README.md", "assert result.status == \"accepted\" and result.rewinds == 1", "assert result.status == \"accepted\" and result.rewinds == 2", ["tests/test_readme_commands.py", "-k", "python_block"]),
 ]
 
 bad = 0

@@ -11,6 +11,7 @@ fundada: si la API devuelve un plan, el valor se queda; si devuelve HTTP 400, se
 Si falla tambien `medium`, la sonda no mide nada (clave, red o modelo) y hay que arreglar eso antes.
 Control negativo (plan 03, P4): el valor inventado `sfa-no-existe` se rechaza. Si la API lo acepta,
 no valida el campo y un «aceptado» de `xhigh` o `max` no prueba nada.
+Plan 04, P6: `none` y `minimal`, que la API enumera como admitidos; entran en el tipo si devuelven un plan.
 """
 from __future__ import annotations
 
@@ -24,7 +25,7 @@ if not os.environ.get("OPENAI_API_KEY"):
     print("sin OPENAI_API_KEY en el entorno: la sonda no se ejecuta")
     sys.exit(2)
 
-for effort in ("medium", "xhigh", "max", "sfa-no-existe"):
+for effort in ("medium", "xhigh", "max", "none", "minimal", "sfa-no-existe"):
     planner = build_gpt61_sol_planner(reasoning_effort=effort)  # type: ignore[arg-type]
     try:
         plan = planner.propose("Devuelve un plan de un solo paso con la herramienta noop.", AgentState())

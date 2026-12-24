@@ -10,10 +10,12 @@ patrones: descarta lo evidente, no garantiza la ausencia de secretos.
 """
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -83,6 +85,15 @@ v = version.group(1)
 check("version en CITATION.cff", re.search(rf"^version: {re.escape(v)}$", read("CITATION.cff"), re.M) is not None, v)
 check("version en README (cita BibTeX)", f"version     = {{{v}}}" in read("README.md"), v)
 check("version en claude.md", f"v{v}" in read("claude.md"), v)
+# Garantiza que el whitepaper se abre en cada version; que diga lo mismo que el codigo lo revisa /champliar-docs.
+papers = sorted((ROOT / "docs" / "paper").glob("*.docx"))
+check(
+    "version en el whitepaper",
+    len(papers) == 1
+    and papers[0].name == f"SFA_English_Whitepaper_v{v}.docx"
+    and f"(SFA) v{v}" in zipfile.ZipFile(papers[0]).read("word/document.xml").decode("utf-8"),
+    ", ".join(p.name for p in papers) or "ninguno",
+)
 broken = []
 for path, text in texts.items():
     if path.suffix != ".md":
@@ -114,6 +125,29 @@ if MODE == "--release":
         "el paquete se construye sin avisos de obsolescencia",
         build.returncode == 0 and "DeprecationWarning" not in build.stdout + build.stderr,
     )
+    # El README promete el aviso privado de vulnerabilidades: un repositorio publico tiene que tenerlo activo.
+    url = git("remote", "get-url", "origin").strip()
+    repo = url.split("github.com", 1)[-1].lstrip(":/").removesuffix(".git")
+
+    def gh(path: str) -> dict[str, object] | None:
+        proc = subprocess.run(["gh", "api", f"repos/{repo}{path}"], capture_output=True, text=True)
+        return json.loads(proc.stdout) if proc.returncode == 0 else None
+
+    info = gh("")
+    if info is None:
+        check("seguridad del repositorio publico", False, f"gh api repos/{repo} no respondio")
+    elif info.get("private") is True:
+        check("seguridad del repositorio publico", True, "privado: se exige al hacerlo publico")
+    else:
+        pvr = gh("/private-vulnerability-reporting") or {}
+        sa = info.get("security_and_analysis") or {}
+        status = lambda key: (sa.get(key) or {}).get("status") if isinstance(sa, dict) else None  # noqa: E731
+        missing = [name for name, ok in (
+            ("aviso privado de vulnerabilidades", pvr.get("enabled") is True),
+            ("deteccion de secretos", status("secret_scanning") == "enabled"),
+            ("proteccion de push", status("secret_scanning_push_protection") == "enabled"),
+        ) if not ok]
+        check("seguridad del repositorio publico", not missing, "faltan: " + ", ".join(missing))
 
 print(f"\ncomprobaciones fallidas: {len(failures)}")
 sys.exit(1 if failures else 0)

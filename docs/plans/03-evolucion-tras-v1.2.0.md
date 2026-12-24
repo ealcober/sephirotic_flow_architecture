@@ -503,7 +503,7 @@ Comentarios y documentación que estas correcciones cambian: el docstring de `co
   - El `RunContract` sellado no se modifica por debajo: la aprobación humana se comprueba y se registra en Assiah, y el contrato sigue diciendo si hace falta.
   - `redo()` desciende en el mismo orden que un despacho: `before_commit`, efecto externo, publicación y proyecciones. El efecto externo de un despacho no se guarda: se pasa a `redo()`.
   - `allowed_tables` se compara literal. Un nombre sin comillas solo se acepta en minúsculas, y un identificador entrecomillado es un token entero que nunca se funde con el nombre que tenga pegado.
-  - Una acción ejecutada consta para siempre en el log idempotente: `compact()` reduce registros, no olvida acciones, y relee el fichero antes de reescribirlo. Un proceso por registro.
+  - Una acción ejecutada consta para siempre en el log idempotente: `compact()` reduce registros, no olvida acciones, y relee el fichero antes de reescribirlo. Varias instancias y procesos pueden compartir un log (plan 04, P1).
   - Si el paquete exige aprobación humana, `execute_package` solo ejecuta con una `Approval` que nombre el `content_hash` del artefacto. `execute` sigue disponible para acciones sin paquete.
   - Los comandos del README no dejan ficheros en el repositorio.
   - `pyproject.toml` declara la licencia como expresión SPDX; el modo `--release` del control construye el paquete y falla ante un aviso de obsolescencia.

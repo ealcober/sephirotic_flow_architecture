@@ -7,4 +7,5 @@ build/
 .mypy_cache/
 .pytest_cache/
 .DS_Store
+# data/: ningun ejemplo la escribe; la regla evita que una copia local entre en un commit.
 data/

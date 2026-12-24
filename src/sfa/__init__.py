@@ -31,6 +31,7 @@ from sfa.yetzirah.graph import GraphNode, GraphRunResult, NodeResult, Sephirotic
 from sfa.assiah.sinks import (
     IdempotentActionLog,
     MaljutSink,
+    WalHeadMismatch,
     WalIntegrityError,
     WriteAheadLogSink,
     derive_action_id,
@@ -64,6 +65,7 @@ __all__ = [
     "ShinReconciler",
     "StructuredDefect",
     "ValidationResult",
+    "WalHeadMismatch",
     "WalIntegrityError",
     "WriteAheadLogSink",
     "ZeroGCBuffer",

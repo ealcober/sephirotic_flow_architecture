@@ -1,6 +1,7 @@
 """Los comandos del README se ejecutan tal como estan escritos (plan 02, P1)."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
@@ -63,3 +64,38 @@ def test_readme_examples_exist() -> None:
     for number in named:
         matches = list((ROOT / "examples").glob(f"ex{number}_*/main.py"))
         assert len(matches) == 1, f"ex{number}"
+
+
+def _python_blocks() -> list[str]:
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    return re.findall(r"```python\n(.*?)```", readme, flags=re.S)
+
+
+def test_readme_python_blocks_are_found() -> None:
+    # Un bloque nuevo obliga a decidir que comprueba su test.
+    assert len(_python_blocks()) == 2
+
+
+@pytest.mark.parametrize("index", range(len(_python_blocks())))
+def test_readme_python_block_runs_as_written(index: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    import sfa_ai.adapters as adapters
+
+    block = _python_blocks()[index]
+    if os.name != "posix" and "SubprocessPythonSandbox(" in block:
+        pytest.skip("requiere POSIX: el sandbox acota con RLIMIT (modulo resource)")
+    plan = json.dumps({"steps": [{"tool_name": "sql_query", "arguments": {"query": "SELECT id FROM orders"}, "reasoning": "leer"}]})
+    calls: list[str] = []
+
+    def fake_post(url: str, headers: dict[str, str], body: bytes, timeout: float) -> str:
+        # Frontera externa: el modelo responde con un plan valido en formato Responses.
+        calls.append(url)
+        return json.dumps({"output": [{"type": "message", "content": [{"type": "output_text", "text": plan}]}]})
+
+    monkeypatch.setattr(adapters, "_default_http_post", fake_post)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    namespace: dict[str, object] = {}
+    exec(compile(block, f"README.md:python-{index + 1}", "exec"), namespace)
+    if index == 1:
+        result = namespace["result"]
+        assert namespace["approved"] is True and len(calls) == 1
+        assert getattr(result, "stdout") == "6"
