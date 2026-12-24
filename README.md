@@ -10,7 +10,7 @@
 
 Implemented exclusively on top of the **Python standard library**, SFA provides an auditable control loop for **low-jitter deterministic state updates** (via contiguous, IPC-synchronized `SharedMemory` buffers) and **bounded self-healing orchestration for Agentic AI** (`sfa_ai`) with pre-execution AST/SQL allowlist guardrails and OS-level `RLIMIT` subprocess sandboxing. On top of the engine, a sealed `RunContract`, a repair loop that stops with a reason and a work-graph runtime with selective invalidation (see [Work Graphs, Bounded Loops & Harness](#work-graphs-bounded-loops--harness)) carry long-running agentic work.
 
-> **Full Technical Specification (Whitepaper):** Consult the formal specification document at [`docs/paper/SFA_English_Whitepaper_v1.4.0.docx`](docs/paper/SFA_English_Whitepaper_v1.4.0.docx).
+> **Full Technical Specification (Whitepaper):** Consult the formal specification document at [`docs/paper/SFA_English_Whitepaper_v1.4.0.docx`](docs/paper/SFA_English_Whitepaper_v1.4.0.docx) or its PDF, [`docs/paper/SFA_English_Whitepaper_v1.4.0.pdf`](docs/paper/SFA_English_Whitepaper_v1.4.0.pdf).
 
 ---
 
@@ -216,7 +216,9 @@ sephirotic_flow_architecture/
 │   ├── diagrams/                         # Tree of Life diagrams, generated from the axioms by build_diagrams.py
 │   ├── plans/                            # Point-by-point implementation plans and their probes (in Spanish)
 │   └── paper/
-│       └── SFA_English_Whitepaper_v1.4.0.docx  # Complete formal technical specification
+│       ├── SFA_English_Whitepaper_v1.4.0.docx  # Complete formal technical specification
+│       ├── SFA_English_Whitepaper_v1.4.0.pdf   # The same specification, exported from Word
+│       └── build_whitepaper.py           # Builds the whitepaper: two columns, figures rendered from the diagrams
 ├── examples/
 │   ├── ex01_sudoku_kabbalistico/         # Rule engine, Shin reconciliation, and ROTA Undo/Redo
 │   ├── ex02_ai_swarm_demo/               # Unsafe SQL/AST blocking and Shin convergence

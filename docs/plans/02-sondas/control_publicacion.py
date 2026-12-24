@@ -73,7 +73,13 @@ junk = [str(p.relative_to(ROOT)) for p in tracked if "__pycache__" in p.parts or
 check("sin caches ni metadatos de empaquetado versionados", not junk, ", ".join(junk))
 big = [f"{p.relative_to(ROOT)} ({p.stat().st_size // 1024} KiB)" for p in tracked if p.stat().st_size > 1024 * 1024]
 check("ningun fichero de mas de 1 MiB", not big, ", ".join(big))
-check("el unico binario es el whitepaper", all(b.endswith(".docx") for b in binaries) and len(binaries) == 1, ", ".join(binaries))
+# El PDF del whitepaper, si esta, lleva el mismo nombre que el .docx: "version en el whitepaper" ata los dos.
+docx = [b for b in binaries if b.endswith(".docx")]
+check(
+    "los unicos binarios son el whitepaper y su PDF",
+    len(docx) == 1 and set(binaries) <= {docx[0], docx[0][: -len(".docx")] + ".pdf"},
+    ", ".join(binaries),
+)
 
 # 4. Completitud
 for name in ("LICENSE", "CITATION.cff", "README.md", "pyproject.toml"):
