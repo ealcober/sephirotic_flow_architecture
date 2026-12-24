@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib.util
 import re
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -68,3 +69,14 @@ def test_readme_embeds_the_three_diagrams_in_order() -> None:
     embedded = re.findall(r"!\[[^\]]*\]\(docs/diagrams/([^)]+\.svg)\)", readme)
     assert tuple(embedded) == FILES
     assert "KÉTER (Root Intent Dispatcher)" not in readme  # el diagrama de texto ya no esta
+
+
+def test_whitepaper_embeds_the_three_diagrams_unchanged() -> None:
+    # El whitepaper lleva cada SVG tal cual (y un PNG de respaldo para lectores sin SVG): si un diagrama
+    # cambia, el .docx hay que rehacerlo con el nuevo.
+    (paper,) = (ROOT / "docs" / "paper").glob("*.docx")
+    with zipfile.ZipFile(paper) as docx:
+        document = docx.read("word/document.xml").decode("utf-8")
+        for filename in FILES:
+            assert docx.read(f"word/media/{filename}") == (DIAGRAMS_DIR / filename).read_bytes(), filename
+    assert document.count("svgBlip") == len(FILES)
