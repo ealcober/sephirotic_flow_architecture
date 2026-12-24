@@ -2,7 +2,7 @@
 
 - **Fecha:** 2026-12-24
 - **Origen:** recorrido de la documentación visible con `/champliar-docs` sobre `2c29859` (etiqueta `v1.3.0`): whitepaper, `README.md`, `claude.md`, `CITATION.cff` y los diagramas. Lo que apareció y no es una edición de documentación pasa a este plan, junto con lo que el [plan 03](03-evolucion-tras-v1.2.0.md) dejó en su registro de afirmaciones sin verificar.
-- **Estado del documento:** ampliado con `/challenge-ampliar` e implementado con `/challenge-implementar` (2026-12-24). Los ocho puntos están en `IMPLEMENTADO`; no queda ningún bloqueo (§5). El informe de implementación es el §7.
+- **Estado del documento:** ampliado con `/challenge-ampliar` e implementado con `/challenge-implementar` (2026-12-24). Auditado y sellado con `/challenge-revision` (2026-12-24): los ocho puntos están en `AUDITADO`; no queda ningún bloqueo (§5). El informe de implementación es el §7, la medición de Windows el §8 y la revisión el §9.
 - **Evidencia medida:** las sondas de [`04-sondas/`](04-sondas/) son de solo lectura y miden `1301f78`: [`sonda_local.py`](04-sondas/sonda_local.py) prueba un prototipo de P1 sobre subclases y ejecuta los bloques del README, y [`sonda_firebird.py`](04-sondas/sonda_firebird.py) usa Firebird 3 embebido. Cada una lleva su predicción en la cabecera.
 - **Reglas:** las del proyecto (`claude.md`, sección 1) y el invariante rector: Kéter, Jojmá y Biná actúan como una sola unidad y el flujo conserva la dirección del Tzimtzum.
 
@@ -58,7 +58,7 @@
      - Whitepaper: en el párrafo de los efectos idempotentes, «One process per log.» pasa a «Several instances and processes may share one log: every write is conditioned on the WAL head under its exclusive lock.» Se edita con el mismo procedimiento del recorrido del 2026-12-24 (sustitución exacta en `word/document.xml`, reempaquetado y validación).
      - Plan 03: la línea del sello «Un proceso por registro.» se sustituye por «Varias instancias y procesos pueden compartir un log (plan 04, P1).», porque el sello lista restricciones vigentes.
   - **Cierre.** Verificado contra `sinks.py:231`, `:286` y `:352-461`, y con el prototipo en la sonda. Se cayó la propuesta del esqueleto de usar `head()` como señal: no es atómica con la escritura. No queda nada abierto.
-- **Estado:** IMPLEMENTADO
+- **Estado:** AUDITADO
 
 #### P2. El README remite a un canal de vulnerabilidades que no está activado
 - **Evidencia:** el README dice «Report vulnerabilities through GitHub's private vulnerability reporting» ([README.md:189](../../README.md#L189)). Medido el 2026-12-24 con `gh api repos/<repositorio>/private-vulnerability-reporting`: HTTP 404, con el repositorio en privado. El mismo día, `security_and_analysis` es `null`: ni la detección de secretos ni la protección de *push* están activas.
@@ -73,7 +73,7 @@
   4. **Tests.** El control es su propia guarda. **Aceptación:** hoy, con el repositorio privado, `--release` muestra la línea en OK con el detalle `privado: …`. Tras el cambio de visibilidad y antes de activar las opciones, la línea falla; con las tres activas, pasa.
   5. **Documentación.** Ninguna en el README, que ya dice el canal. Acción del titular, en GitHub, *Settings* → *Security*: activar *Private vulnerability reporting*, *Secret scanning* y *Push protection*.
   - **Cierre.** Verificado con `gh api` (privado; 404 en el aviso privado; `security_and_analysis` nulo). El punto pasa de ser solo una acción del titular a tener una guarda en el repositorio. Queda la acción del titular, que no bloquea la implementación.
-- **Estado:** IMPLEMENTADO
+- **Estado:** AUDITADO
 
 #### P3. Ningún test ejecuta los bloques de Python del README
 - **Evidencia:** `tests/test_readme_commands.py` extrae y ejecuta solo las líneas `python …` del bloque `bash` de verificación ([test_readme_commands.py:29](../../tests/test_readme_commands.py#L29)). El README tiene además 2 bloques `python`. Medido el 2026-12-24: el del grafo se ejecuta y sus `assert` pasan; el del enjambre se ejecuta entero salvo `execute_goal`, que llama a la red.
@@ -87,13 +87,13 @@
   3. **Implementación** (en `tests/test_readme_commands.py`).
      - `_python_blocks()` extrae los bloques `python` del README con la misma expresión que `_verification_commands()` ([test_readme_commands.py:29](../../tests/test_readme_commands.py#L29)).
      - `test_readme_python_blocks_are_found`: hay exactamente 2.
-     - `test_readme_python_block_runs_as_written`, parametrizado por índice: salta si no es POSIX y el bloque contiene `SubprocessPythonSandbox(`; sustituye con `monkeypatch` `sfa_ai.adapters._default_http_post` por un transporte que devuelve, en formato Responses, el plan `SELECT id FROM orders` y cuenta las llamadas; fija `OPENAI_API_KEY=sk-test`; ejecuta el bloque con `exec(compile(bloque, f"README.md:python-{i}", "exec"), {})`. Para el bloque 2 comprueba además `approved is True`, 1 llamada y `result.stdout == "6"`.
+     - `test_readme_python_block_runs_as_written`, parametrizado por índice: salta si no es POSIX y el bloque necesita POSIX según la regla `needs_posix` de `conftest.py`, obtenida del gestor de plugins como en `test_p27_needs_posix_detects_sandbox_and_resource_tests` (nombrar el constructor en el fuente del test haría que `conftest` saltase también el otro bloque); sustituye con `monkeypatch` `sfa_ai.adapters._default_http_post` por un transporte que devuelve, en formato Responses, el plan `SELECT id FROM orders` y cuenta las llamadas; fija `OPENAI_API_KEY=sk-test`; ejecuta el bloque con `exec(compile(bloque, f"README.md:python-{i}", "exec"), {})`. Para el bloque 2 comprueba además `approved is True`, 1 llamada y `result.stdout == "6"`.
   4. **Tests.** Los dos de arriba. Arnés de reversiones: mutaciones sobre el README que cambian `result.rewinds == 1` por `== 2` en el bloque 1 y `reasoning_effort="medium"` por `effort="medium"` en el bloque 2. **Aceptación:** `pytest tests/test_readme_commands.py -k python_block` da 3 passed en Linux (2 passed y 1 skipped en Windows).
   5. **Documentación.**
      - README ([README.md:275](../../README.md#L275)): «`tests/test_readme_commands.py` executes these commands as written.» pasa a «`tests/test_readme_commands.py` executes these commands and the Python examples above as written; the agentic example reaches the model through a fake transport.»
      - `claude.md` ([claude.md:30](../../claude.md#L30)): «The README verification commands are executed as written by `tests/test_readme_commands.py`» pasa a «The README verification commands and Python examples are executed as written by `tests/test_readme_commands.py`».
   - **Cierre.** Verificado contra `adapters.py:22`, `:77` y `test_readme_commands.py:29`, y ejecutando los dos bloques. No queda nada abierto.
-- **Estado:** IMPLEMENTADO
+- **Estado:** AUDITADO
 
 #### P4. El whitepaper no tiene fuente editable ni lo vigila el control de publicación
 - **Evidencia:** `docs/paper/SFA_English_Whitepaper_v1.3.0.docx` es el único binario del repositorio y se actualiza sustituyendo texto dentro de su XML. El control comprueba la versión en `CITATION.cff`, en el README y en `claude.md` ([control_publicacion.py:83-85](02-sondas/control_publicacion.py#L83-L85)) y del whitepaper solo que sea el único binario ([control_publicacion.py:74](02-sondas/control_publicacion.py#L74)). Medido en este recorrido sobre la edición 1.2.0: no nombraba `lock_dir`, que el código tiene desde el plan 02, ni lo que añadió el plan 03.
@@ -108,7 +108,7 @@
   4. **Tests.** El control es su propia guarda. **Aceptación:** `python docs/plans/02-sondas/control_publicacion.py --pre-commit` termina con `comprobaciones fallidas: 0` y lista «version en el whitepaper: SFA_English_Whitepaper_v1.3.0.docx» en OK. Canario, tras el commit: con `version = "1.3.1"` en `pyproject.toml`, la comprobación falla.
   5. **Documentación.** Ninguna: el README no describe el control.
   - **Cierre.** Verificado contra `control_publicacion.py:74` y `:83-85` y leyendo el título del whitepaper. La decisión sobre la fuente en texto pasa al §2. No queda nada abierto.
-- **Estado:** IMPLEMENTADO
+- **Estado:** AUDITADO
 
 ### 1.2 Afirmaciones sin verificar que necesitan una medición
 
@@ -125,7 +125,7 @@
   4. **Tests.** Los de la suite, en Windows. **Aceptación:** las dos salidas con mypy y ruff limpios, 0 tests fallidos, los tests de `test_p1_*` en `passed`, los 8 ejemplos con `exit=0` y `rootdir` en una ruta `C:\…`. `challenge-revision` no sella sin ellas.
   5. **Documentación.** Si pasa, la frase de plataformas del README ([README.md:248](../../README.md#L248)) y `claude.md` ([claude.md:31](../../claude.md#L31)) no cambian; si algo falla, el fallo es un punto nuevo.
   - **Cierre.** Verificado contra el §9 del plan 03 y la frase de plataformas del README. Se cambió el objeto de la medición: el commit de implementación en lugar de la etiqueta. Queda la corrida del titular, después de implementar.
-- **Estado:** IMPLEMENTADO
+- **Estado:** AUDITADO
 
 #### P6. Los valores `none` y `minimal` de `reasoning_effort` no están medidos
 - **Evidencia:** la API los enumera como admitidos en su mensaje de error ([`sonda_reasoning_effort.out`](03-sondas/sonda_reasoning_effort.out)); el tipo admite `low`, `medium`, `high`, `xhigh` y `max`. La sonda prueba cuatro valores ([sonda_reasoning_effort.py:27](02-sondas/sonda_reasoning_effort.py#L27)).
@@ -142,7 +142,7 @@
   4. **Tests.** Por cada valor aceptado, un caso en `tests/test_plan_04.py::test_p6_accepted_efforts_reach_the_payload`, como el `test_p4_accepted_efforts_reach_the_payload` del plan 03. **Aceptación:** `pytest tests/test_plan_04.py -k p6_` pasa y mypy no da errores con esos valores escritos como literales.
   5. **Documentación.** Si entra algún valor, la frase «`reasoning_effort` accepts `low`, `medium`, `high`, `xhigh` and `max`» de `claude.md` ([claude.md:20](../../claude.md#L20)) y del whitepaper nombra también los nuevos.
   - **Cierre.** Verificado contra `adapters.py:50` y `:290` y con seis llamadas reales a la API. El tipo se queda como está. No queda nada abierto.
-- **Estado:** IMPLEMENTADO
+- **Estado:** AUDITADO
 
 #### P7. El guard SQL no está verificado en motores que pliegan a mayúsculas
 - **Evidencia:** la regla de `allowed_tables` (literal, y sin comillas solo en minúsculas) está medida en PostgreSQL 16, MySQL 8.0 y SQLite 3, y el README nombra ese conjunto ([README.md:184](../../README.md#L184)). En un motor que pliega a mayúsculas, `users` sin comillas designa la tabla `USERS`.
@@ -162,7 +162,7 @@
   4. **Tests.** Ninguno en la suite: exige un motor externo, igual que las sondas de PostgreSQL y MySQL. **Aceptación:** la sonda, repetida con las instrucciones de su cabecera, termina con `celdas que no coinciden con la prediccion: 0`; `pytest tests/test_readme_commands.py` pasa y el control de publicación da 0 fallos.
   5. **Documentación.** Tras «The table-allowlist bypass vectors are verified against SQLite 3, PostgreSQL 16 and MySQL 8.0.», en README ([README.md:184](../../README.md#L184)), en `claude.md` ([claude.md:21](../../claude.md#L21), adaptando la puntuación a su lista) y en el whitepaper: «The case rule is also verified against Firebird 3, which folds unquoted names to uppercase: there list each table as the engine stores it (`USERS`) and quote it in queries, because an unquoted `users` reaches `USERS`.» El whitepaper se edita con el procedimiento descrito en P1.
   - **Cierre.** Verificado contra `guardrails.py` (regla de P3 y P11 del plan 03) y con Firebird 3.0.11. Se cayó la premisa del esqueleto: el motor sí está disponible y se midió. No queda nada abierto.
-- **Estado:** IMPLEMENTADO
+- **Estado:** AUDITADO
 
 ### 1.3 Defectos menores
 
@@ -179,7 +179,7 @@
   4. **Tests.** Ninguno: es configuración de git. **Aceptación:** `git check-ignore -v data/x` imprime `.gitignore:11:data/	data/x`, y `git status --porcelain` no lista `data/`.
   5. **Documentación.** Ninguna más que el comentario.
   - **Cierre.** Verificado contra `.gitignore:10` y la carpeta del titular, que existe. Se cayó el remedio del esqueleto. No queda nada abierto.
-- **Estado:** IMPLEMENTADO
+- **Estado:** AUDITADO
 
 ---
 
@@ -216,6 +216,7 @@ Las dos propuestas del plan 03 (un paquete opcional de adaptadores y alias de no
 
 - El techo de P1 con procesos que se alternan sobre un log grande: medido hasta 400 acciones (4 251 µs por `execute`); su crecimiento por encima se extrapola.
 - La regla de `allowed_tables` en Oracle y Db2, que también pliegan a mayúsculas (P7): medida solo en Firebird 3.
+- El arreglo de la revisión en el test de bloques del README, en Windows: comprobado aplicando en Linux la regla de `conftest` (el test no se salta; el bloque del grafo no necesita POSIX), no ejecutado en Windows.
 - `none` y `minimal` en otros modelos: medidos y rechazados solo con `gpt-6.1-sol`.
 - Los puntos de la API con los que se activan las opciones de seguridad (P2): verificados solo los de lectura.
 - Que el aviso privado de vulnerabilidades esté disponible para este repositorio al hacerlo público (P2): la API devuelve 404 en privado, que es también lo que devuelve cuando la función no está activada.
@@ -264,4 +265,65 @@ Implementado sobre `eb65a60`, en el orden del §3. Línea base: mypy sin errores
 
 **Comentarios reescritos porque el cambio los dejaba en falso.** `sinks.py`: «ponytail: un proceso por registro…» pasa a describir varias instancias y el techo de la relectura. Plan 03, sello: «Un proceso por registro.» pasa a remitir a este plan.
 
-**Queda abierto.** La corrida de Windows (P5), del titular, y `/challenge-revision`.
+**Queda abierto.** Nada: la corrida de Windows está en el §8 y la revisión en el §9.
+
+---
+
+## 8. Medición en Windows 11 tras la implementación (2026-12-24)
+
+Ejecutada por el titular sobre `432a991`, desde un clon en NTFS (`rootdir: C:\Users\<user>\code\sfa-gate-04`), con un entorno nuevo por versión (commit `cd7ad43`):
+
+| | Python 3.12.10 | Python 3.14.11 |
+| :-- | :-- | :-- |
+| mypy | Sin errores en 54 ficheros | Sin errores en 54 ficheros |
+| ruff | `All checks passed!` | `All checks passed!` |
+| pytest | 314 passed, 19 skipped, 0 failed | 314 passed, 19 skipped, 0 failed |
+| `test_p1_*` | 4 PASSED, también el de dos procesos con el cerrojo `msvcrt` | Igual |
+| 8 ejemplos | `exit=0` en los 8 | `exit=0` en los 8 |
+
+Salidas: [`gate-win11-py312.out`](04-sondas/gate-win11-py312.out) y [`gate-win11-py314.out`](04-sondas/gate-win11-py314.out). 314 + 19 = 333, la misma suma que en Linux. Dos de los 19 saltados son los dos casos del test de bloques del README: el del grafo no debía saltarse, y la revisión lo corrige (§9). Desde NTFS, mypy no emite el aviso de su caché que salía desde la ruta de WSL.
+
+---
+
+## 9. Revisión zero-trust (challenge-revision, 2026-12-24)
+
+Auditado `432a991` contra el código, sin fiarse del §7. Después de él solo está `cd7ad43`, que añade las dos salidas de Windows.
+
+### 9.1 Hallazgos y remediación
+
+| Severidad | Punto | Hallazgo | Remedio |
+| :-- | :-- | :-- | :-- |
+| `BLOQUEANTE` | P3 | Fuera de POSIX se saltaban los dos bloques del README, no solo el del sandbox: el fuente del test nombraba `SubprocessPythonSandbox(` y la regla de `conftest.py` salta el test entero (§8). El criterio de aceptación decía «2 passed y 1 skipped en Windows» | El test pregunta a la regla `needs_posix` de `conftest` por cada bloque, sin nombrar el constructor. Comprobado: `function_needs_posix` del test es `False`, y `needs_posix` da `[False, True]` para los dos bloques |
+
+Ningún otro hallazgo. Comprobaciones sin discrepancia:
+
+- **P1.** `_record` no tiene ninguna referencia; `materialize_batch` sigue devolviendo el LSN; `WalHeadMismatch` se exporta en `sfa/__init__.py`. Una acción ya ejecutada responde `False` con una comparación de cabeza, O(1), sin releer. Reversión real del cambio de producción: los tests de P1 fallan y el árbol vuelve a ser idéntico; el comportamiento lo fijan las mutaciones `04-P1-cas`, `04-P1-reload` y `04-P1-stale`.
+- **P2 y P4.** El control da «version en el whitepaper» en OK y, en `--release`, «seguridad del repositorio publico: privado: se exige al hacerlo publico».
+- **P6, P7 y P8.** Documentación y sondas coinciden con el código; `git check-ignore -v data/x` → `.gitignore:11`.
+- **Gate.** mypy sin errores en 54 ficheros, ruff limpio y `332 passed, 1 skipped` en Python 3.14 y 3.12. Arnés: 125 mutaciones, 0 sin detectar.
+
+### 9.2 Afirmaciones que se cayeron en la revisión
+
+- **P3, ampliación e implementación:** «fuera de POSIX ese caso se salta». Se saltaban los dos, porque la regla de `conftest` mira el fuente del test, no el del bloque. *Lección:* una guarda que lee el código fuente reacciona a lo que el test nombra, incluido el nombre que el propio test usa para decidir.
+
+---
+
+## SELLO DE AUDITORÍA (challenge-revision)
+
+- **Estado**: SELLADO Y AUDITADO
+- **Alcance verificado**: `P1` a `P8` (100 % conformes)
+- **Archivos auditados**: `src/sfa/assiah/sinks.py`, `src/sfa/__init__.py`, `tests/test_plan_04.py`, `tests/test_readme_commands.py`, `README.md`, `claude.md`, `.gitignore`, `docs/paper/SFA_English_Whitepaper_v1.3.0.docx`, `docs/plans/02-sondas/control_publicacion.py`, `docs/plans/02-sondas/sonda_reasoning_effort.py`, `docs/plans/01-sondas/reversiones.py`, `docs/plans/03-evolucion-tras-v1.2.0.md` y `docs/plans/04-sondas/`.
+- **Símbolos y conexiones sellados**:
+  - `sinks.py::WriteAheadLogSink.append_if_head`, `recover_with_head`, `compact(expected_head=)` y `WalHeadMismatch` -> `IdempotentActionLog`, tests.
+  - `sinks.py::IdempotentActionLog._write` -> `_execute` (`execute`, `execute_package`), `resolve`; `compact` relee y compacta con `expected_head`.
+  - `test_readme_commands.py::test_readme_python_block_runs_as_written` -> los dos bloques `python` del README; `needs_posix` de `conftest.py`.
+  - `control_publicacion.py`: «version en el whitepaper» (todos los modos) y «seguridad del repositorio publico» (`--release`).
+- **Verificación técnica**: Tests [OK] (332 passed, 1 skipped en Linux con Python 3.14 y 3.12; Windows 11 medido sobre el commit de implementación) | Linter/Tipos [OK] | Documentación [OK]
+- **Restricciones / Invariantes Vigentes**:
+  - Varias instancias y procesos pueden compartir un log idempotente: cada escritura se condiciona a la cabeza del WAL bajo su cerrojo exclusivo, y una guarda que no se cumple solo es definitiva si la cabeza conocida es la del fichero.
+  - Releer ante una escritura ajena cuesta O(n); el techo está anotado en el código.
+  - Los bloques `python` del README se ejecutan en la suite; uno nuevo obliga a cambiar `test_readme_python_blocks_are_found`.
+  - El whitepaper se llama `SFA_English_Whitepaper_v<versión>.docx` y su título lleva la versión de `pyproject.toml`.
+  - Un repositorio público no pasa el control `--release` sin el aviso privado de vulnerabilidades, la detección de secretos y la protección de *push*.
+
+---

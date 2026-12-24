@@ -77,11 +77,15 @@ def test_readme_python_blocks_are_found() -> None:
 
 
 @pytest.mark.parametrize("index", range(len(_python_blocks())))
-def test_readme_python_block_runs_as_written(index: int, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_readme_python_block_runs_as_written(
+    index: int, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
     import sfa_ai.adapters as adapters
 
     block = _python_blocks()[index]
-    if os.name != "posix" and "SubprocessPythonSandbox(" in block:
+    # La regla de conftest, aplicada al bloque: nombrar aqui el constructor saltaria tambien el otro bloque.
+    plugin = next(p for p in request.config.pluginmanager.get_plugins() if hasattr(p, "needs_posix"))
+    if os.name != "posix" and plugin.needs_posix(block):
         pytest.skip("requiere POSIX: el sandbox acota con RLIMIT (modulo resource)")
     plan = json.dumps({"steps": [{"tool_name": "sql_query", "arguments": {"query": "SELECT id FROM orders"}, "reasoning": "leer"}]})
     calls: list[str] = []
