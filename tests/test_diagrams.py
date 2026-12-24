@@ -1,8 +1,10 @@
 """Los diagramas SVG del README salen de los axiomas y no pueden desviarse de ellos (plan 02, P13)."""
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import re
+import struct
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -71,12 +73,28 @@ def test_readme_embeds_the_three_diagrams_in_order() -> None:
     assert "KÉTER (Root Intent Dispatcher)" not in readme  # el diagrama de texto ya no esta
 
 
-def test_whitepaper_embeds_the_three_diagrams_unchanged() -> None:
-    # El whitepaper lleva cada SVG tal cual (y un PNG de respaldo para lectores sin SVG): si un diagrama
-    # cambia, el .docx hay que rehacerlo con el nuevo.
+def _png_text(png: bytes) -> dict[str, str]:
+    chunks: dict[str, str] = {}
+    pos = 8
+    while pos < len(png):
+        (length,) = struct.unpack(">I", png[pos : pos + 4])
+        kind, data = png[pos + 4 : pos + 8], png[pos + 8 : pos + 8 + length]
+        if kind == b"tEXt":
+            key, _, value = data.partition(b"\x00")
+            chunks[key.decode("latin-1")] = value.decode("latin-1")
+        pos += 12 + length
+    return chunks
+
+
+def test_whitepaper_figures_come_from_the_current_diagrams() -> None:
+    # El whitepaper lleva cada diagrama como PNG rasterizado del SVG: Word y LibreOffice pintan el SVG
+    # distinto que un navegador (halo de Maljut, orden y centrado del hebreo). Cada PNG guarda el SHA-256
+    # de su SVG; si un diagrama cambia, el .docx hay que rehacerlo con el nuevo.
     (paper,) = (ROOT / "docs" / "paper").glob("*.docx")
     with zipfile.ZipFile(paper) as docx:
-        document = docx.read("word/document.xml").decode("utf-8")
+        media = sorted(name for name in docx.namelist() if name.startswith("word/media/"))
+        assert media == sorted(f"word/media/{filename[:-4]}.png" for filename in FILES)
         for filename in FILES:
-            assert docx.read(f"word/media/{filename}") == (DIAGRAMS_DIR / filename).read_bytes(), filename
-    assert document.count("svgBlip") == len(FILES)
+            png = docx.read(f"word/media/{filename[:-4]}.png")
+            digest = hashlib.sha256((DIAGRAMS_DIR / filename).read_bytes()).hexdigest()
+            assert _png_text(png).get("sfa-source-sha256") == digest, filename
