@@ -115,14 +115,19 @@ def _node(index: int) -> str:
             parts.append(f'<path d="M {x} {y} L {x + ax * RADIUS} {y + ay * RADIUS} A {RADIUS} {RADIUS} 0 0 1 '
                          f'{x + bx * RADIUS} {y + by * RADIUS} Z" fill="{quarter}"/>')
         parts.append(f'<circle cx="{x}" cy="{y}" r="{RADIUS}" fill="none" stroke="#111111" stroke-width="2"/>')
-        halo = ' stroke="#111111" stroke-width="3" paint-order="stroke"'
     else:
         parts.append(f'<circle cx="{x}" cy="{y}" r="{RADIUS}" fill="{color}" stroke="#111111" stroke-width="2"/>')
-        halo = ""
-    parts.append(_text(x, y - 18, f"{index} · {latin}", 14, fill=ink, weight="bold", extra=halo))
-    parts.append(_text(x, y + 6, hebrew, 20, fill=ink, extra=halo + ' direction="rtl"'))
+    labels = [(y - 18, f"{index} · {latin}", 14, "bold", ""), (y + 6, hebrew, 20, "normal", ' direction="rtl"')]
     if planet:
-        parts.append(_text(x, y + 28, planet, 12, fill=ink, extra=halo))
+        labels.append((y + 28, planet, 12, "normal", ""))
+    for ty, content, size, weight, extra in labels:
+        if index == 9:
+            # Halo como copia aparte por detras: LibreOffice (y otros lectores de SVG) ignoran paint-order y
+            # pintaban el trazo encima del texto blanco, que salia negro sobre los cuartos oscuros.
+            parts.append(_text(x, ty, content, size, fill="#111111", weight=weight,
+                               extra=extra + ' stroke="#111111" stroke-width="3" stroke-linejoin="round" '
+                               'aria-hidden="true"'))
+        parts.append(_text(x, ty, content, size, fill=ink, weight=weight, extra=extra))
     parts.append("</g>")
     return "".join(parts)
 
