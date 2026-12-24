@@ -10,7 +10,7 @@
 
 Implemented exclusively on top of the **Python standard library**, SFA provides an auditable control loop for **low-jitter deterministic state updates** (via contiguous, IPC-synchronized `SharedMemory` buffers) and **bounded self-healing orchestration for Agentic AI** (`sfa_ai`) with pre-execution AST/SQL allowlist guardrails and OS-level `RLIMIT` subprocess sandboxing. On top of the engine, a sealed `RunContract`, a repair loop that stops with a reason and a work-graph runtime with selective invalidation (see [Work Graphs, Bounded Loops & Harness](#work-graphs-bounded-loops--harness)) carry long-running agentic work.
 
-> **Full Technical Specification (Whitepaper):** Consult the formal specification document at [`docs/paper/SFA_English_Whitepaper_v1.3.0.docx`](docs/paper/SFA_English_Whitepaper_v1.3.0.docx).
+> **Full Technical Specification (Whitepaper):** Consult the formal specification document at [`docs/paper/SFA_English_Whitepaper_v1.4.0.docx`](docs/paper/SFA_English_Whitepaper_v1.4.0.docx).
 
 ---
 
@@ -216,7 +216,7 @@ sephirotic_flow_architecture/
 │   ├── diagrams/                         # Tree of Life diagrams, generated from the axioms by build_diagrams.py
 │   ├── plans/                            # Point-by-point implementation plans and their probes (in Spanish)
 │   └── paper/
-│       └── SFA_English_Whitepaper_v1.3.0.docx  # Complete formal technical specification
+│       └── SFA_English_Whitepaper_v1.4.0.docx  # Complete formal technical specification
 ├── examples/
 │   ├── ex01_sudoku_kabbalistico/         # Rule engine, Shin reconciliation, and ROTA Undo/Redo
 │   ├── ex02_ai_swarm_demo/               # Unsafe SQL/AST blocking and Shin convergence
@@ -284,7 +284,7 @@ python -m benchmarks.eval_workflows
   title       = {Sephirotic Flow Architecture (SFA): Zero-Dependency Deterministic State & Symbolic AI Guardrail Pattern},
   institution = {Independent Systems Architecture Research},
   year        = {2026},
-  version     = {1.3.0},
+  version     = {1.4.0},
   url         = {https://github.com/ealcober/sephirotic_flow_architecture}
 }
 ```

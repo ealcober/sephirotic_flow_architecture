@@ -7,7 +7,7 @@ authors:
     family-names: "Alcober"
 repository-code: "https://github.com/ealcober/sephirotic_flow_architecture"
 license: MIT
-version: 1.3.0
+version: 1.4.0
 date-released: "2026-12-23"
 keywords:
   - software-architecture
@@ -18,4 +18,4 @@ keywords:
   - write-ahead-log
   - multi-agent-systems
   - ai-guardrails
-abstract: "Reference specification and zero-dependency Python 3.12+ implementation of the Sephirotic Flow Architecture (SFA v1.3.0 Institutional Edition): combining Clean Architecture inward dependencies, write-ahead commits in two phases with versioned OCC, SHA-256/HMAC-SHA256 hash-chained Write-Ahead Logging with Group Commit, IPC-locked contiguous SharedMemory buffers, runtime-verified ROTA bidirectional projections, and allowlist-based AST/SQL guardrails with isolated RLIMIT subprocess execution."
+abstract: "Reference specification and zero-dependency Python 3.12+ implementation of the Sephirotic Flow Architecture (SFA v1.4.0 Institutional Edition): combining Clean Architecture inward dependencies, write-ahead commits in two phases with versioned OCC, SHA-256/HMAC-SHA256 hash-chained Write-Ahead Logging with Group Commit, IPC-locked contiguous SharedMemory buffers, runtime-verified ROTA bidirectional projections, and allowlist-based AST/SQL guardrails with isolated RLIMIT subprocess execution."

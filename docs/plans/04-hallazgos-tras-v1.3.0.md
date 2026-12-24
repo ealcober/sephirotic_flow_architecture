@@ -327,3 +327,9 @@ Ningún otro hallazgo. Comprobaciones sin discrepancia:
   - Un repositorio público no pasa el control `--release` sin el aviso privado de vulnerabilidades, la detección de secretos y la protección de *push*.
 
 ---
+
+## 10. Después del sello (2026-12-24)
+
+- **Versión `1.4.0`**, aprobada por el titular, en un commit propio que no toca código: `pyproject.toml`, `CITATION.cff` (versión y resumen), la cita BibTeX y el enlace del README, y la primera línea de `claude.md`. P1 añade API pública (§2): es un cambio menor de versión.
+- **Whitepaper `v1.4.0`.** `docs/paper/SFA_English_Whitepaper_v1.3.0.docx` pasa con `git mv` a `SFA_English_Whitepaper_v1.4.0.docx`, y su título cambia en dos sitios (`(SFA) v1.3.0` → `(SFA) v1.4.0`); el resto del texto ya describe P1 y P7. Validado con `validate.py` contra el original: 47 párrafos antes y después.
+- **Etiqueta `v1.4.0`**, aprobada por el titular: se crea sobre el commit que añade este apartado y se publica. El control de publicación en modo `--release` exige la etiqueta en `HEAD` y construye el paquete.
